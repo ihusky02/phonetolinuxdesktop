@@ -39,8 +39,11 @@ namespace phonetolinux.ViewModels
         private readonly PhoneSsePlugin _phoneSsePlugin; 
         private readonly LinuxNotificationPlugin _notificationPlugin;
         private readonly EmojiPlugin _emojiPlugin = new();
+        private readonly DeviceInfoService _deviceInfoService;
         private readonly string _storageDirectory;
         private PairingListenerService? _pairingListener;
+        private DeviceInfoDto? _detectedDeviceInfo;
+        private bool _isInitializingDevicePreferences;
 
         [ObservableProperty]
         private bool _isPaired;
@@ -91,6 +94,49 @@ namespace phonetolinux.ViewModels
 
         [ObservableProperty]
         private string _connectedDeviceIp = "";
+
+        [ObservableProperty]
+        private string _connectedDeviceSubtitle = "";
+
+        [ObservableProperty]
+        private IImage? _connectedDeviceImage;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasBatteryInfo))]
+        [NotifyPropertyChangedFor(nameof(BatteryText))]
+        private int? _deviceBatteryLevel;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(BatteryText))]
+        private bool _isDeviceCharging;
+
+        public bool HasBatteryInfo => DeviceBatteryLevel.HasValue;
+
+        public string BatteryText => DeviceBatteryLevel.HasValue
+            ? (IsDeviceCharging ? $"{DeviceBatteryLevel}% ⚡" : $"{DeviceBatteryLevel}%")
+            : string.Empty;
+
+        public ObservableCollection<DeviceFamilyOption> DeviceFamilyOptions { get; } = new();
+
+        [ObservableProperty]
+        private DeviceFamilyOption? _selectedDeviceFamily;
+
+        partial void OnSelectedDeviceFamilyChanged(DeviceFamilyOption? value)
+        {
+            if (_isInitializingDevicePreferences || value == null) return;
+            PhoneConfig.SaveDevicePreferences(value.Id, CustomDeviceName);
+            ApplyDeviceProfile();
+        }
+
+        [ObservableProperty]
+        private string _customDeviceName = "";
+
+        partial void OnCustomDeviceNameChanged(string value)
+        {
+            if (_isInitializingDevicePreferences) return;
+            PhoneConfig.SaveDevicePreferences(SelectedDeviceFamily?.Id ?? "auto", value ?? "");
+            ApplyDeviceProfile();
+        }
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(HasSelectedConversation))]
@@ -207,6 +253,8 @@ namespace phonetolinux.ViewModels
             _phoneCallPlugin = new PhoneCallPlugin(SharedHttpClient);
             _phoneSsePlugin = new PhoneSsePlugin(); 
             _notificationPlugin = new LinuxNotificationPlugin();
+            _deviceInfoService = new DeviceInfoService(SharedHttpClient);
+            InitializeDeviceFamilyPreferences();
             
             _storageDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "phonetolinux");
             if (!Directory.Exists(_storageDirectory)) Directory.CreateDirectory(_storageDirectory);
@@ -279,9 +327,11 @@ namespace phonetolinux.ViewModels
                 // Open Messages tab by default to match Windows 11 Phone Link
                 SelectedTabIndex = 2;
                 ConnectedDeviceIp = PhoneConfig.PhoneIp ?? "";
+                string? decryptedPayloadForDevice = null;
                 try
                 {
                     string decryptedPayload = _storageService.ReadAndDecrypt(pairedFilePath);
+                    decryptedPayloadForDevice = decryptedPayload;
                     using var jsonDoc = JsonDocument.Parse(decryptedPayload);
                     if (jsonDoc.RootElement.TryGetProperty("phoneIp", out var ipProp))
                     {
@@ -301,6 +351,9 @@ namespace phonetolinux.ViewModels
                     // Log the error instead of swallowing it silently
                     Console.WriteLine($"[SSE ERROR] Error during SSE plugin startup: {ex.Message}");
                 }
+
+                // Resolve device identity & artwork immediately from cache/pairing, then query /device/info
+                _ = LoadDeviceProfileAsync(ConnectedDeviceIp, decryptedPayloadForDevice);
 
                 // Preload conversations and contacts for immediate Phone Link experience
                 _ = LoadConversationsAsync();
@@ -881,11 +934,13 @@ namespace phonetolinux.ViewModels
             
             // Read the IP directly from the secured pairing file right after pairing
             string pairedFilePath = Path.Combine(_storageDirectory, "paired_device.dat");
+            string? decryptedPayloadForDevice = null;
             if (File.Exists(pairedFilePath))
             {
                 try
                 {
                     string decryptedPayload = _storageService.ReadAndDecrypt(pairedFilePath);
+                    decryptedPayloadForDevice = decryptedPayload;
                     using var jsonDoc = JsonDocument.Parse(decryptedPayload);
                     
                     if (jsonDoc.RootElement.TryGetProperty("phoneIp", out var ipProp))
@@ -904,7 +959,92 @@ namespace phonetolinux.ViewModels
                 }
             }
 
+            _ = LoadDeviceProfileAsync(ConnectedDeviceIp, decryptedPayloadForDevice);
             _ = LoadConversationsAsync();
+        }
+
+        private void InitializeDeviceFamilyPreferences()
+        {
+            _isInitializingDevicePreferences = true;
+            try
+            {
+                DeviceFamilyOptions.Clear();
+                foreach (var option in _deviceInfoService.GetFamilyOptions())
+                {
+                    DeviceFamilyOptions.Add(option);
+                }
+
+                CustomDeviceName = PhoneConfig.CustomDeviceName;
+                string savedOverride = PhoneConfig.DeviceFamilyOverride;
+                SelectedDeviceFamily = DeviceFamilyOptions.FirstOrDefault(
+                    f => string.Equals(f.Id, savedOverride, StringComparison.OrdinalIgnoreCase))
+                    ?? DeviceFamilyOptions.FirstOrDefault();
+
+                // Restore last known device metadata before live network fetch completes
+                if (!string.IsNullOrWhiteSpace(PhoneConfig.LastDeviceName) ||
+                    !string.IsNullOrWhiteSpace(PhoneConfig.LastModel) ||
+                    !string.IsNullOrWhiteSpace(PhoneConfig.LastManufacturer))
+                {
+                    _detectedDeviceInfo = new DeviceInfoDto
+                    {
+                        DeviceName = PhoneConfig.LastDeviceName,
+                        Manufacturer = PhoneConfig.LastManufacturer,
+                        Model = PhoneConfig.LastModel
+                    };
+                }
+
+                ApplyDeviceProfile();
+            }
+            finally
+            {
+                _isInitializingDevicePreferences = false;
+            }
+        }
+
+        /// <summary>
+        /// Loads device identity from pairing payload and queries Android GET /device/info asynchronously.
+        /// </summary>
+        public async Task LoadDeviceProfileAsync(string phoneIp, string? decryptedPairingPayload = null)
+        {
+            if (!string.IsNullOrWhiteSpace(decryptedPairingPayload))
+            {
+                var pairedInfo = _deviceInfoService.ParseFromPairingPayload(decryptedPairingPayload);
+                if (pairedInfo != null)
+                {
+                    _detectedDeviceInfo = pairedInfo;
+                    Dispatcher.UIThread.Post(ApplyDeviceProfile);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(phoneIp)) return;
+
+            var liveInfo = await _deviceInfoService.FetchFromPhoneAsync(phoneIp);
+            if (liveInfo != null)
+            {
+                _detectedDeviceInfo = liveInfo;
+                PhoneConfig.SaveDetectedDevice(liveInfo.DeviceName, liveInfo.Manufacturer, liveInfo.Model);
+                Dispatcher.UIThread.Post(ApplyDeviceProfile);
+            }
+        }
+
+        [RelayCommand]
+        public async Task RefreshDeviceInfo()
+        {
+            await LoadDeviceProfileAsync(ConnectedDeviceIp);
+        }
+
+        private void ApplyDeviceProfile()
+        {
+            var profile = _deviceInfoService.ResolveProfile(
+                _detectedDeviceInfo,
+                SelectedDeviceFamily?.Id ?? PhoneConfig.DeviceFamilyOverride,
+                CustomDeviceName);
+
+            ConnectedDeviceName = profile.DisplayName;
+            ConnectedDeviceSubtitle = profile.Subtitle;
+            ConnectedDeviceImage = profile.DeviceImage;
+            DeviceBatteryLevel = profile.BatteryLevel;
+            IsDeviceCharging = profile.IsCharging;
         }
 
         [RelayCommand]

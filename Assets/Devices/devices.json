@@ -1,0 +1,115 @@
+{
+  "defaultAsset": "android_generic.png",
+  "families": [
+    {
+      "id": "auto",
+      "label": "Automatycznie (wykryj z telefonu)",
+      "asset": "android_generic.png"
+    },
+    {
+      "id": "samsung_galaxy_s",
+      "label": "Samsung Galaxy S / Ultra",
+      "asset": "samsung_galaxy_s.png"
+    },
+    {
+      "id": "google_pixel",
+      "label": "Google Pixel",
+      "asset": "google_pixel.png"
+    },
+    {
+      "id": "xiaomi_round",
+      "label": "Xiaomi / OnePlus / Oppo (wyspa okrągła)",
+      "asset": "xiaomi_round.png"
+    },
+    {
+      "id": "nothing_phone",
+      "label": "Nothing Phone",
+      "asset": "nothing_phone.png"
+    },
+    {
+      "id": "foldable_fold",
+      "label": "Składany (Fold)",
+      "asset": "foldable_fold.png"
+    },
+    {
+      "id": "foldable_flip",
+      "label": "Składany z klapką (Flip / Razr)",
+      "asset": "foldable_flip.png"
+    },
+    {
+      "id": "android_tablet",
+      "label": "Tablet Android",
+      "asset": "android_tablet.png"
+    },
+    {
+      "id": "android_generic",
+      "label": "Klasyczny smartfon Android",
+      "asset": "android_generic.png"
+    }
+  ],
+  "modelRules": [
+    { "pattern": "SM-S938*", "marketingName": "Samsung Galaxy S25 Ultra", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S936*", "marketingName": "Samsung Galaxy S25+", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S931*", "marketingName": "Samsung Galaxy S25", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S928*", "marketingName": "Samsung Galaxy S24 Ultra", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S926*", "marketingName": "Samsung Galaxy S24+", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S921*", "marketingName": "Samsung Galaxy S24", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S918*", "marketingName": "Samsung Galaxy S23 Ultra", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S916*", "marketingName": "Samsung Galaxy S23+", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S911*", "marketingName": "Samsung Galaxy S23", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-S90*",  "marketingName": "Samsung Galaxy S22", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "SM-F95*",  "marketingName": "Samsung Galaxy Z Fold6", "asset": "foldable_fold.png" },
+    { "pattern": "SM-F94*",  "marketingName": "Samsung Galaxy Z Fold5", "asset": "foldable_fold.png" },
+    { "pattern": "SM-F93*",  "marketingName": "Samsung Galaxy Z Fold4", "asset": "foldable_fold.png" },
+    { "pattern": "SM-F9*",   "marketingName": "Samsung Galaxy Z Fold", "asset": "foldable_fold.png" },
+    { "pattern": "SM-F74*",  "marketingName": "Samsung Galaxy Z Flip6", "asset": "foldable_flip.png" },
+    { "pattern": "SM-F73*",  "marketingName": "Samsung Galaxy Z Flip5", "asset": "foldable_flip.png" },
+    { "pattern": "SM-F7*",   "marketingName": "Samsung Galaxy Z Flip", "asset": "foldable_flip.png" },
+    { "pattern": "SM-X*",    "marketingName": "Samsung Galaxy Tab", "asset": "android_tablet.png" },
+    { "pattern": "SM-T*",    "marketingName": "Samsung Galaxy Tab", "asset": "android_tablet.png" },
+    { "pattern": "SM-A*",    "marketingName": "Samsung Galaxy A", "asset": "samsung_galaxy_s.png" },
+    { "pattern": "*GALAXY Z FOLD*", "marketingName": "", "asset": "foldable_fold.png" },
+    { "pattern": "*GALAXY Z FLIP*", "marketingName": "", "asset": "foldable_flip.png" },
+    { "pattern": "*GALAXY TAB*",    "marketingName": "", "asset": "android_tablet.png" },
+    { "pattern": "*GALAXY S*",      "marketingName": "", "asset": "samsung_galaxy_s.png" },
+
+    { "pattern": "*PIXEL*FOLD*", "marketingName": "", "asset": "foldable_fold.png" },
+    { "pattern": "*PIXEL*TABLET*", "marketingName": "", "asset": "android_tablet.png" },
+    { "pattern": "*PIXEL*", "marketingName": "", "asset": "google_pixel.png" },
+
+    { "pattern": "*RAZR*", "marketingName": "", "asset": "foldable_flip.png" },
+    { "pattern": "*FOLD*", "marketingName": "", "asset": "foldable_fold.png" },
+    { "pattern": "*FLIP*", "marketingName": "", "asset": "foldable_flip.png" },
+    { "pattern": "*PAD*",  "marketingName": "", "asset": "android_tablet.png" },
+    { "pattern": "*TAB*",  "marketingName": "", "asset": "android_tablet.png" },
+
+    { "pattern": "A063*",  "marketingName": "Nothing Phone (1)", "asset": "nothing_phone.png" },
+    { "pattern": "A065*",  "marketingName": "Nothing Phone (2)", "asset": "nothing_phone.png" },
+    { "pattern": "A142*",  "marketingName": "Nothing Phone (2a)", "asset": "nothing_phone.png" },
+    { "pattern": "*NOTHING*", "marketingName": "", "asset": "nothing_phone.png" },
+
+    { "pattern": "*XIAOMI 14*", "marketingName": "", "asset": "xiaomi_round.png" },
+    { "pattern": "*XIAOMI 15*", "marketingName": "", "asset": "xiaomi_round.png" },
+    { "pattern": "*ONEPLUS 11*", "marketingName": "", "asset": "xiaomi_round.png" },
+    { "pattern": "*ONEPLUS 12*", "marketingName": "", "asset": "xiaomi_round.png" },
+    { "pattern": "*ONEPLUS 13*", "marketingName": "", "asset": "xiaomi_round.png" },
+    { "pattern": "*ONEPLUS OPEN*", "marketingName": "", "asset": "foldable_fold.png" }
+  ],
+  "manufacturerRules": {
+    "samsung": "samsung_galaxy_s.png",
+    "google": "google_pixel.png",
+    "nothing": "nothing_phone.png",
+    "xiaomi": "xiaomi_round.png",
+    "redmi": "xiaomi_round.png",
+    "poco": "xiaomi_round.png",
+    "oneplus": "xiaomi_round.png",
+    "oppo": "xiaomi_round.png",
+    "vivo": "xiaomi_round.png",
+    "realme": "xiaomi_round.png",
+    "honor": "xiaomi_round.png",
+    "huawei": "xiaomi_round.png",
+    "motorola": "android_generic.png",
+    "sony": "android_generic.png",
+    "asus": "android_generic.png"
+  }
+}

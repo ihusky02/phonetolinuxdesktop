@@ -1,40 +1,49 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:d="http://schemas.openxmlformats.org/expression/blend/2008"
+        xmlns:fi="using:FluentIcons.Avalonia"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        mc:Ignorable="d" 
+        mc:Ignorable="d"
         x:Class="phonetolinux.Views.IpConfigWindow"
-        Title="Phone Connection Setup"
-        Width="380" Height="200"
+        Title="Konfiguracja połączenia — Łącze z telefonem"
+        Width="420" Height="240"
         WindowStartupLocation="CenterScreen"
         Topmost="True"
-        SystemDecorations="BorderOnly"
-        TransparencyLevelHint="AcrylicBlur, Blur, Transparent"
-        Background="#CC121212">
-    
-    <StackPanel Margin="20" VerticalAlignment="Center" Spacing="12">
-        <TextBlock Text="Write IP Adress:" 
-                   Foreground="White" 
-                   FontSize="14" 
-                   FontWeight="SemiBold"/>
-        
-        <TextBox x:Name="IpTextBox" 
-                 Watermark="np. 192.168.X.XX" 
-                 Background="#CC2C2C2C" 
-                 Foreground="White" 
-                 CaretBrush="Black"
-                 BorderBrush="#444444"
-                 CornerRadius="8"
-                 Height="35"/>
+        SystemDecorations="Full"
+        Background="{DynamicResource AppWindowBackground}">
 
-        <Button Content="Connect/Save" 
-                Background="#1E88E5" 
-                Foreground="White" 
-                CornerRadius="8"
-                Height="38"
-                HorizontalAlignment="Stretch"
-                HorizontalContentAlignment="Center"
-                VerticalContentAlignment="Center"
-                Click="Save_Click"/>
-    </StackPanel>
+    <Border Classes="win-card" Margin="16" Padding="20">
+        <StackPanel VerticalAlignment="Center" Spacing="14">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+                <Border Width="34" Height="34" CornerRadius="8" Background="{DynamicResource DeviceCardGradient}">
+                    <fi:SymbolIcon Symbol="Phone" FontSize="18" Foreground="{DynamicResource AccentBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Podaj adres IP telefonu"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               FontSize="15" FontWeight="SemiBold"/>
+                    <TextBlock Text="Wpisz adres lokalny z aplikacji Android"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="12"/>
+                </StackPanel>
+            </StackPanel>
+
+            <TextBox x:Name="IpTextBox"
+                     Watermark="np. 192.168.1.50"
+                     Background="{DynamicResource InputBackground}"
+                     Foreground="{DynamicResource TextPrimaryBrush}"
+                     BorderBrush="{DynamicResource CardBorderBrush}"
+                     CornerRadius="8"
+                     Height="38"/>
+
+            <Button Classes="accent-btn"
+                    Content="Połącz i zapisz"
+                    Height="38"
+                    HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center"
+                    VerticalContentAlignment="Center"
+                    Click="Save_Click"/>
+        </StackPanel>
+    </Border>
 </Window>

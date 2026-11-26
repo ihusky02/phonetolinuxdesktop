@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:d="http://schemas.openxmlformats.org/expression/blend/2008"
+             xmlns:fi="using:FluentIcons.Avalonia"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:phonetolinux.ViewModels"
              mc:Ignorable="d" d:DesignWidth="600" d:DesignHeight="700"
@@ -11,35 +12,45 @@
         <vm:PairingViewModel/>
     </UserControl.DataContext>
 
-    <!-- Main container taking up full available space with margins -->
-    <Border Margin="16" Padding="24" Background="#1E1E1E" CornerRadius="12" 
-            HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-        
+    <!-- Main pairing container styled in Windows 11 Phone Link theme -->
+    <Border Classes="win-card"
+            Margin="16"
+            Padding="28"
+            HorizontalAlignment="Stretch"
+            VerticalAlignment="Stretch">
+
         <Grid RowDefinitions="Auto, *, Auto, Auto" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-            
-            <!-- Title -->
-            <TextBlock Grid.Row="0" Text="Device Pairing" 
-                       FontSize="24" 
-                       FontWeight="SemiBold" 
-                       Foreground="White" 
-                       HorizontalAlignment="Center"
-                       Margin="0,0,0,12"/>
+            <!-- Header -->
+            <StackPanel Grid.Row="0" Spacing="6" HorizontalAlignment="Center" Margin="0,0,0,16">
+                <fi:SymbolIcon Symbol="PhoneDesktop" FontSize="28" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/>
+                <TextBlock Text="Parowanie urządzenia"
+                           FontSize="22"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           HorizontalAlignment="Center"/>
+            </StackPanel>
 
             <!-- Secure 6-digit PIN container -->
-            <Border Grid.Row="1" Background="#121212" BorderBrush="#333333" BorderThickness="1" 
-                    CornerRadius="8" Padding="12" 
-                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
-                    <TextBlock Text="ENTER THIS PIN ON YOUR PHONE:" 
-                               FontSize="12" 
-                               Foreground="#888888" 
+            <Border Grid.Row="1"
+                    Background="{DynamicResource CardBackgroundSecondary}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    Padding="16"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="8">
+                    <TextBlock Text="WPISZ TEN KOD PIN NA TELEFONIE:"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextTertiaryBrush}"
                                HorizontalAlignment="Center"/>
-                    
-                    <TextBlock Text="{Binding PairingPin}" 
-                               FontFamily="Monospace" 
-                               FontSize="42" 
+
+                    <TextBlock Text="{Binding PairingPin}"
+                               FontFamily="Monospace"
+                               FontSize="42"
                                FontWeight="Bold"
-                               Foreground="#FFEB3B"
+                               Foreground="{DynamicResource AccentBrush}"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center"
                                TextAlignment="Center"/>
@@ -47,27 +58,29 @@
             </Border>
 
             <!-- Status banner -->
-            <Border Grid.Row="2" Background="#2A2A2A" CornerRadius="6" Padding="12,10" 
-                    HorizontalAlignment="Stretch" Margin="0,12,0,12">
-                <TextBlock Text="{Binding StatusMessage}" 
-                           Foreground="#4CAF50" 
-                           FontSize="14"
+            <Border Grid.Row="2"
+                    Background="{DynamicResource SuccessSoftBrush}"
+                    CornerRadius="8"
+                    Padding="12,10"
+                    HorizontalAlignment="Stretch"
+                    Margin="0,14,0,14">
+                <TextBlock Text="{Binding StatusMessage}"
+                           Foreground="{DynamicResource SuccessBrush}"
+                           FontSize="13.5"
                            FontWeight="Medium"
-                           TextWrapping="Wrap" 
-                           TextAlignment="Center" 
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
                            HorizontalAlignment="Center"/>
             </Border>
 
-            <!-- Refresh button stretched to full width -->
-            <Button Grid.Row="3" Content="Generate New PIN" 
-                    Command="{Binding GeneratePairingPinCodeCommand}" 
-                    HorizontalAlignment="Stretch" 
+            <!-- Refresh button -->
+            <Button Grid.Row="3"
+                    Classes="accent-btn"
+                    Content="Wygeneruj nowy kod PIN"
+                    Command="{Binding GeneratePairingPinCodeCommand}"
+                    HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
-                    Background="#333333"
-                    Foreground="White"
-                    CornerRadius="6"
                     Padding="0,12"/>
-
         </Grid>
     </Border>
 </UserControl>

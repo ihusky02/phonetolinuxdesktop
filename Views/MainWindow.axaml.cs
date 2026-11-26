@@ -47,42 +47,30 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Handles drag-and-drop window movement using the custom title bar.
+    /// Handles Enter key press inside the chat message input box to send the message.
     /// </summary>
-    private void TitleBar_PointerPressed(object? sender, PointerPressedEventArgs e)
+    private void MessageInputBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && DataContext is MainViewModel vm)
         {
-            BeginMoveDrag(e);
+            if (vm.SendMessageCommand.CanExecute(null))
+            {
+                vm.SendMessageCommand.Execute(null);
+                e.Handled = true;
+            }
         }
     }
 
-    /// <summary>
-    /// Minimizes the application window.
-    /// </summary>
-    private void Minimize_Click(object? sender, RoutedEventArgs e)
+    private bool IsTextInputFocused()
     {
-        WindowState = WindowState.Minimized;
-    }
-
-    /// <summary>
-    /// Toggles between maximized and normal window state.
-    /// </summary>
-    private void Maximize_Click(object? sender, RoutedEventArgs e)
-    {
-        WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-    }
-
-    /// <summary>
-    /// Closes the application.
-    /// </summary>
-    private void Close_Click(object? sender, RoutedEventArgs e)
-    {
-        Close();
+        return FocusManager?.GetFocusedElement() is TextBox;
     }
 
     private void OnWindowTextInput(object? sender, TextInputEventArgs e)
     {
+        // Do not intercept typing when a TextBox already has keyboard focus
+        if (IsTextInputFocused()) return;
+
         if (DataContext is MainViewModel vm && vm.SelectedTabIndex == 1)
         {
             if (!string.IsNullOrEmpty(e.Text) && char.IsLetterOrDigit(e.Text[0]))
@@ -96,6 +84,9 @@ public partial class MainWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        // Do not intercept keys when a TextBox already has keyboard focus
+        if (IsTextInputFocused()) return;
+
         if (DataContext is MainViewModel vm)
         {
             if (vm.SelectedTabIndex == 1)
@@ -114,6 +105,14 @@ public partial class MainWindow : Window
                     if (vm.CallCommand.CanExecute(null))
                     {
                         vm.CallCommand.Execute(null);
+                        e.Handled = true;
+                    }
+                }
+                else if (e.Key == Key.Back)
+                {
+                    if (vm.BackspaceCommand.CanExecute(null))
+                    {
+                        vm.BackspaceCommand.Execute(null);
                         e.Handled = true;
                     }
                 }

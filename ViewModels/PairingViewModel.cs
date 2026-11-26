@@ -20,7 +20,7 @@ namespace phonetolinux.ViewModels
         private string _pairingPin = "000 000";
 
         [ObservableProperty]
-        private string _statusMessage = "Enter this PIN in your mobile app";
+        private string _statusMessage = "Wpisz ten kod PIN w aplikacji na telefonie";
 
         [ObservableProperty]
         private string _ipAddress = string.Empty;
@@ -50,14 +50,14 @@ namespace phonetolinux.ViewModels
                 PairingPin = _pairingService.GeneratePairingPin();
                 string payload = _pairingService.GeneratePairingPayload(IpAddress, defaultPort, PairingPin);
 
-                StatusMessage = $"Waiting for connection at {IpAddress}:{defaultPort}";
+                StatusMessage = $"Oczekiwanie na połączenie pod adresem {IpAddress}:{defaultPort}";
                 Console.WriteLine($"[PAIRING] Secure PIN generated: {PairingPin} for {IpAddress}:{defaultPort}");
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[PAIRING ERROR] {ex.Message}");
-                StatusMessage = $"Initialization error: {ex.Message}";
-                PairingPin = "ERROR";
+                StatusMessage = $"Błąd inicjalizacji: {ex.Message}";
+                PairingPin = "BŁĄD";
             }
         }
 

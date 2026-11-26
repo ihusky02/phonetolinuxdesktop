@@ -2,15 +2,243 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:phonetolinux"
              x:Class="phonetolinux.App"
-             RequestedThemeVariant="Dark">
-    <!-- "Default" follows system theme, "Dark" or "Light" forces explicit variant -->
+             RequestedThemeVariant="Light">
+    <!-- Default starts in Light theme with a subtle peachy Windows 11 Mica tint -->
 
     <Application.DataTemplates>
         <local:ViewLocator/>
     </Application.DataTemplates>
-  
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <!-- Light Theme: Windows 11 Phone Link with subtle warm peach Mica tint -->
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="AppWindowBackground" Color="#FCF4EE"/>
+                    <SolidColorBrush x:Key="SidebarBackground" Color="#F7E9DF"/>
+                    <SolidColorBrush x:Key="TopBarBackground" Color="#FAF0E8"/>
+                    <SolidColorBrush x:Key="ContentSurfaceBackground" Color="#FFFCFA"/>
+                    <SolidColorBrush x:Key="CardBackground" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="CardBackgroundSecondary" Color="#FAF0E8"/>
+                    <SolidColorBrush x:Key="InputBackground" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="HoverBackground" Color="#F2DFD2"/>
+                    <SolidColorBrush x:Key="SelectedItemBackground" Color="#F4D8C6"/>
+                    <SolidColorBrush x:Key="TopTabActiveBg" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="SubtleBorderBrush" Color="#E9DBD1"/>
+                    <SolidColorBrush x:Key="CardBorderBrush" Color="#E4D3C7"/>
+                    <SolidColorBrush x:Key="DividerBrush" Color="#EFE2D8"/>
+
+                    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#1F1A17"/>
+                    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#665B54"/>
+                    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#8F827A"/>
+
+                    <SolidColorBrush x:Key="AccentBrush" Color="#0067C0"/>
+                    <SolidColorBrush x:Key="AccentHoverBrush" Color="#0058A6"/>
+                    <SolidColorBrush x:Key="AccentSoftBrush" Color="#E5F1FB"/>
+                    <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF"/>
+
+                    <SolidColorBrush x:Key="OutgoingBubbleBrush" Color="#0067C0"/>
+                    <SolidColorBrush x:Key="OutgoingBubbleTextBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#F3E5DC"/>
+                    <SolidColorBrush x:Key="IncomingBubbleTextBrush" Color="#1F1A17"/>
+
+                    <SolidColorBrush x:Key="AvatarBgBrush" Color="#F3D2BE"/>
+                    <SolidColorBrush x:Key="AvatarTextBrush" Color="#8A3D1F"/>
+
+                    <SolidColorBrush x:Key="SuccessBrush" Color="#107C10"/>
+                    <SolidColorBrush x:Key="SuccessSoftBrush" Color="#E3F4E6"/>
+                    <SolidColorBrush x:Key="DangerBrush" Color="#C42B1C"/>
+                    <SolidColorBrush x:Key="DangerSoftBrush" Color="#FDE7E5"/>
+
+                    <SolidColorBrush x:Key="DialKeyBackground" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="DialKeyHoverBackground" Color="#F8EAE0"/>
+                    <SolidColorBrush x:Key="OverlayBackdropBrush" Color="#EBFDF6F1"/>
+                    <SolidColorBrush x:Key="FlyoutBackground" Color="#FFFCFA"/>
+
+                    <LinearGradientBrush x:Key="DeviceCardGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+                        <GradientStop Color="#FCE5D6" Offset="0"/>
+                        <GradientStop Color="#F6D4BF" Offset="1"/>
+                    </LinearGradientBrush>
+                </ResourceDictionary>
+
+                <!-- Dark Theme: Windows 11 Phone Link warm dark Mica -->
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="AppWindowBackground" Color="#1F1C1B"/>
+                    <SolidColorBrush x:Key="SidebarBackground" Color="#262220"/>
+                    <SolidColorBrush x:Key="TopBarBackground" Color="#24201E"/>
+                    <SolidColorBrush x:Key="ContentSurfaceBackground" Color="#2B2725"/>
+                    <SolidColorBrush x:Key="CardBackground" Color="#322D2B"/>
+                    <SolidColorBrush x:Key="CardBackgroundSecondary" Color="#3A3431"/>
+                    <SolidColorBrush x:Key="InputBackground" Color="#292523"/>
+                    <SolidColorBrush x:Key="HoverBackground" Color="#3F3936"/>
+                    <SolidColorBrush x:Key="SelectedItemBackground" Color="#483C36"/>
+                    <SolidColorBrush x:Key="TopTabActiveBg" Color="#38322F"/>
+                    <SolidColorBrush x:Key="SubtleBorderBrush" Color="#3D3734"/>
+                    <SolidColorBrush x:Key="CardBorderBrush" Color="#47403C"/>
+                    <SolidColorBrush x:Key="DividerBrush" Color="#3A3431"/>
+
+                    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F5F0EC"/>
+                    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#B8AEA8"/>
+                    <SolidColorBrush x:Key="TextTertiaryBrush" Color="#8C827C"/>
+
+                    <SolidColorBrush x:Key="AccentBrush" Color="#60CDFF"/>
+                    <SolidColorBrush x:Key="AccentHoverBrush" Color="#4CC2FF"/>
+                    <SolidColorBrush x:Key="AccentSoftBrush" Color="#1F3647"/>
+                    <SolidColorBrush x:Key="AccentForegroundBrush" Color="#121212"/>
+
+                    <SolidColorBrush x:Key="OutgoingBubbleBrush" Color="#005FB8"/>
+                    <SolidColorBrush x:Key="OutgoingBubbleTextBrush" Color="#FFFFFF"/>
+                    <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#3A3431"/>
+                    <SolidColorBrush x:Key="IncomingBubbleTextBrush" Color="#F5F0EC"/>
+
+                    <SolidColorBrush x:Key="AvatarBgBrush" Color="#523B2F"/>
+                    <SolidColorBrush x:Key="AvatarTextBrush" Color="#F8C8AA"/>
+
+                    <SolidColorBrush x:Key="SuccessBrush" Color="#6CCB5F"/>
+                    <SolidColorBrush x:Key="SuccessSoftBrush" Color="#1E3522"/>
+                    <SolidColorBrush x:Key="DangerBrush" Color="#FF6B6B"/>
+                    <SolidColorBrush x:Key="DangerSoftBrush" Color="#3E2222"/>
+
+                    <SolidColorBrush x:Key="DialKeyBackground" Color="#342F2C"/>
+                    <SolidColorBrush x:Key="DialKeyHoverBackground" Color="#423B37"/>
+                    <SolidColorBrush x:Key="OverlayBackdropBrush" Color="#EB1F1C1B"/>
+                    <SolidColorBrush x:Key="FlyoutBackground" Color="#2D2826"/>
+
+                    <LinearGradientBrush x:Key="DeviceCardGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+                        <GradientStop Color="#3B2E28" Offset="0"/>
+                        <GradientStop Color="#2F2622" Offset="1"/>
+                    </LinearGradientBrush>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+
     <Application.Styles>
         <FluentTheme />
         <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+
+        <!-- Shared Windows 11 Fluent Card Style -->
+        <Style Selector="Border.win-card">
+            <Setter Property="Background" Value="{DynamicResource CardBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+        </Style>
+
+        <!-- Primary Accent Button -->
+        <Style Selector="Button.accent-btn">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="14,8"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+        <Style Selector="Button.accent-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentForegroundBrush}"/>
+        </Style>
+
+        <!-- Subtle Ghost / Icon Button -->
+        <Style Selector="Button.ghost-btn">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="8,6"/>
+        </Style>
+        <Style Selector="Button.ghost-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBackground}"/>
+        </Style>
+
+        <!-- Secondary Surface Button -->
+        <Style Selector="Button.subtle-card-btn">
+            <Setter Property="Background" Value="{DynamicResource CardBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="12,7"/>
+        </Style>
+        <Style Selector="Button.subtle-card-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+        </Style>
+
+        <!-- Danger Button -->
+        <Style Selector="Button.danger-btn">
+            <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="14,7"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+
+        <!-- Top Navigation Tab Button (Phone Link style) -->
+        <Style Selector="Button.top-tab-btn">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="FontSize" Value="13.5"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+        </Style>
+        <Style Selector="Button.top-tab-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource HoverBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+        </Style>
+        <Style Selector="Button.top-tab-btn.active">
+            <Setter Property="Background" Value="{DynamicResource TopTabActiveBg}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SubtleBorderBrush}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Button.top-tab-btn.active /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource TopTabActiveBg}"/>
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource SubtleBorderBrush}"/>
+        </Style>
+
+        <!-- Chat Message Bubbles -->
+        <Style Selector="Border.msg-bubble">
+            <Setter Property="Background" Value="{DynamicResource IncomingBubbleBrush}"/>
+            <Setter Property="CornerRadius" Value="16,16,16,4"/>
+            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="MaxWidth" Value="420"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+        </Style>
+        <Style Selector="Border.msg-bubble TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource IncomingBubbleTextBrush}"/>
+        </Style>
+        <Style Selector="Border.msg-bubble.outgoing">
+            <Setter Property="Background" Value="{DynamicResource OutgoingBubbleBrush}"/>
+            <Setter Property="CornerRadius" Value="16,16,4,16"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+        </Style>
+        <Style Selector="Border.msg-bubble.outgoing TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource OutgoingBubbleTextBrush}"/>
+        </Style>
+
+        <!-- Dialer Keypad Button -->
+        <Style Selector="Button.dial-key">
+            <Setter Property="Background" Value="{DynamicResource DialKeyBackground}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Width" Value="82"/>
+            <Setter Property="Height" Value="58"/>
+            <Setter Property="Margin" Value="5"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Button.dial-key:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource DialKeyHoverBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+        </Style>
     </Application.Styles>
 </Application>

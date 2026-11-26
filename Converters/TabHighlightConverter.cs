@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using Avalonia;
 using Avalonia.Data.Converters;
 using Avalonia.Media;
 
@@ -16,10 +17,16 @@ namespace phonetolinux
             {
                 if (selectedIndex == targetIndex)
                 {
-                    return Brush.Parse("#2C2C2C"); // Active tab background
+                    if (Application.Current != null &&
+                        Application.Current.TryGetResource("TopTabActiveBg", Application.Current.ActualThemeVariant, out var resource) &&
+                        resource is IBrush brush)
+                    {
+                        return brush;
+                    }
+                    return Brush.Parse("#FFFFFF");
                 }
             }
-            return Brush.Parse("Transparent"); // Inactive background
+            return Brushes.Transparent;
         }
 
         public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

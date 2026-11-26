@@ -10,6 +10,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -47,7 +49,18 @@ namespace phonetolinux.ViewModels
         private StorageBrowserViewModel _storageViewModel = new();
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsCallsTab))]
+        [NotifyPropertyChangedFor(nameof(IsContactsTab))]
+        [NotifyPropertyChangedFor(nameof(IsMessagesTab))]
+        [NotifyPropertyChangedFor(nameof(IsSettingsTab))]
+        [NotifyPropertyChangedFor(nameof(IsFilesTab))]
         private int _selectedTabIndex;
+
+        public bool IsCallsTab => SelectedTabIndex == 0;
+        public bool IsContactsTab => SelectedTabIndex == 1;
+        public bool IsMessagesTab => SelectedTabIndex == 2;
+        public bool IsSettingsTab => SelectedTabIndex == 3;
+        public bool IsFilesTab => SelectedTabIndex == 4;
 
         [ObservableProperty]
         private PairingViewModel _pairing;
@@ -59,10 +72,31 @@ namespace phonetolinux.ViewModels
         private ChatViewModel _activeChat = new();
 
         [ObservableProperty]
-        private string _currentTheme = "Dark";
+        private string _currentTheme = "Light";
 
         [ObservableProperty]
+        private bool _isDarkMode = false;
+
+        partial void OnIsDarkModeChanged(bool value)
+        {
+            CurrentTheme = value ? "Dark" : "Light";
+            if (Application.Current != null)
+            {
+                Application.Current.RequestedThemeVariant = value ? ThemeVariant.Dark : ThemeVariant.Light;
+            }
+        }
+
+        [ObservableProperty]
+        private string _connectedDeviceName = "Telefon Android";
+
+        [ObservableProperty]
+        private string _connectedDeviceIp = "";
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasSelectedConversation))]
         private ChatConversationItem? _selectedConversation;
+
+        public bool HasSelectedConversation => SelectedConversation != null || !string.IsNullOrWhiteSpace(PhoneNumber);
 
         [ObservableProperty]
         private ObservableCollection<EmojiItemModel> _availableEmojis = new();
@@ -105,16 +139,27 @@ namespace phonetolinux.ViewModels
         private bool _isIncomingCall = false;
 
         [ObservableProperty]
-        private string _contactName = "Unknown";
+        private string _contactName = "Nieznany kontakt";
 
         [ObservableProperty]
         private string _dialerPhoneNumber = "";
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasSelectedConversation))]
         private string _phoneNumber = "";
 
         [ObservableProperty]
         private string _currentMessageText = "";
+
+        [ObservableProperty]
+        private string _conversationSearchQuery = "";
+
+        partial void OnConversationSearchQueryChanged(string value)
+        {
+            FilterConversations();
+        }
+
+        private List<ChatConversationItem> _allConversations = new();
 
         // --- UPDATE SYSTEM PROPERTIES ---
 
@@ -231,7 +276,9 @@ namespace phonetolinux.ViewModels
 
             if (IsPaired)
             {
-                SelectedTabIndex = 0;
+                // Open Messages tab by default to match Windows 11 Phone Link
+                SelectedTabIndex = 2;
+                ConnectedDeviceIp = PhoneConfig.PhoneIp ?? "";
                 try
                 {
                     string decryptedPayload = _storageService.ReadAndDecrypt(pairedFilePath);
@@ -241,6 +288,7 @@ namespace phonetolinux.ViewModels
                         string savedIp = ipProp.GetString() ?? "";
                         if (!string.IsNullOrEmpty(savedIp))
                         {
+                            ConnectedDeviceIp = savedIp;
                             Console.WriteLine($"[SSE START] Starting listener on IP: {savedIp}");
                             
                             // Initialize the SSE plugin directly based on the IP loaded from the secure file
@@ -253,6 +301,9 @@ namespace phonetolinux.ViewModels
                     // Log the error instead of swallowing it silently
                     Console.WriteLine($"[SSE ERROR] Error during SSE plugin startup: {ex.Message}");
                 }
+
+                // Preload conversations and contacts for immediate Phone Link experience
+                _ = LoadConversationsAsync();
             }
             else
             {
@@ -272,28 +323,28 @@ namespace phonetolinux.ViewModels
             try
             {
                 IsCheckingForUpdates = true;
-                UpdateStatusMessage = "Checking for updates...";
+                UpdateStatusMessage = "Sprawdzanie aktualizacji...";
 
                 var (hasUpdate, newVersion, changelog, downloadUrl) = await UpdateService.CheckForUpdatesAsync();
 
                 if (hasUpdate && !string.IsNullOrEmpty(downloadUrl))
                 {
-                    UpdateStatusMessage = $"Downloading v{newVersion}...";
+                    UpdateStatusMessage = $"Pobieranie wersji v{newVersion}...";
                     
                     // Download .deb package and invoke installer via pkexec
                     await UpdateService.DownloadAndInstallUpdateAsync(downloadUrl);
                     
-                    UpdateStatusMessage = "Installer launched. Confirm privileges to update.";
+                    UpdateStatusMessage = "Uruchomiono instalator. Potwierdź uprawnienia, aby zaktualizować.";
                 }
                 else
                 {
-                    UpdateStatusMessage = "You are using the latest version.";
+                    UpdateStatusMessage = "Korzystasz z najnowszej wersji.";
                 }
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"[UPDATE ERROR] Failed to check or install updates: {ex.Message}");
-                UpdateStatusMessage = "Update check failed.";
+                UpdateStatusMessage = "Nie udało się sprawdzić aktualizacji.";
             }
             finally
             {
@@ -315,7 +366,7 @@ namespace phonetolinux.ViewModels
             Console.WriteLine($"[TEST] Incoming call detected from: '{rawNumber}', Resolved Name: '{displayName}'");
 
             _notificationPlugin.ShowNotification(
-                title: "Incoming Call",
+                title: "Połączenie przychodzące",
                 message: $"{displayName} ({rawNumber})",
                 icon: "call-start",
                 urgency: "critical"
@@ -345,7 +396,7 @@ namespace phonetolinux.ViewModels
         private void HandleIncomingSms(string sender, string message)
         {
             _notificationPlugin.ShowNotification(
-                title: $"SMS from: {sender}",
+                title: $"Wiadomość SMS od: {sender}",
                 message: message,
                 icon: "mail-unread",
                 urgency: "normal"
@@ -509,17 +560,66 @@ namespace phonetolinux.ViewModels
         public void FilterContacts()
         {
             IsSearchActive = !string.IsNullOrEmpty(SearchQuery);
-            var query = SearchQuery?.ToLower() ?? "";
+            var query = SearchQuery?.Trim().ToLower() ?? "";
 
             var filtered = string.IsNullOrEmpty(query)
                 ? _allContacts
-                : _allContacts.Where(c => !string.IsNullOrEmpty(c.Name) && c.Name.ToLower().Contains(query)).ToList();
+                : _allContacts.Where(c =>
+                    (!string.IsNullOrEmpty(c.Name) && c.Name.ToLower().Contains(query)) ||
+                    (!string.IsNullOrEmpty(c.PhoneNumber) && c.PhoneNumber.ToLower().Contains(query))).ToList();
 
             ContactsList.Clear();
             foreach (var c in filtered)
             {
                 ContactsList.Add(c);
             }
+        }
+
+        /// <summary>
+        /// Filters the recent conversations list based on the user's search query.
+        /// </summary>
+        public void FilterConversations()
+        {
+            var query = ConversationSearchQuery?.Trim().ToLower() ?? "";
+            var filtered = string.IsNullOrEmpty(query)
+                ? _allConversations
+                : _allConversations.Where(c =>
+                    (!string.IsNullOrEmpty(c.ContactName) && c.ContactName.ToLower().Contains(query)) ||
+                    (!string.IsNullOrEmpty(c.PhoneNumber) && c.PhoneNumber.ToLower().Contains(query)) ||
+                    (!string.IsNullOrEmpty(c.LastMessage) && c.LastMessage.ToLower().Contains(query))).ToList();
+
+            RecentConversations.Clear();
+            foreach (var item in filtered)
+            {
+                RecentConversations.Add(item);
+            }
+        }
+
+        [RelayCommand]
+        public async Task RefreshConversations()
+        {
+            await LoadConversationsAsync();
+        }
+
+        [RelayCommand]
+        public async Task RefreshContacts()
+        {
+            await LoadContactsAsync();
+        }
+
+        [RelayCommand]
+        public async Task CallCurrentChat()
+        {
+            if (!string.IsNullOrWhiteSpace(PhoneNumber))
+            {
+                await CallSpecificNumber(PhoneNumber);
+            }
+        }
+
+        [RelayCommand]
+        public void ClearDialer()
+        {
+            DialerPhoneNumber = "";
         }
 
         public async Task LoadConversationsAsync()
@@ -532,14 +632,14 @@ namespace phonetolinux.ViewModels
                 if (fetchedThreads != null && fetchedThreads.Count > 0)
                 {
                     var prevSelected = SelectedConversation;
-                    RecentConversations.Clear();
+                    _allConversations.Clear();
                     ChatConversationItem? toSelect = null;
                     foreach (var thread in fetchedThreads)
                     {
                         string rawAddr = !string.IsNullOrWhiteSpace(thread.PhoneNumber) ? thread.PhoneNumber : thread.ContactName ?? "";
                         string displayName = ResolveContactName(rawAddr, thread.ContactName);
                         var item = new ChatConversationItem { ContactName = displayName, LastMessage = thread.lastMessage ?? "...", PhoneNumber = rawAddr };
-                        RecentConversations.Add(item);
+                        _allConversations.Add(item);
 
                         if (prevSelected != null && (item.PhoneNumber == prevSelected.PhoneNumber || item.ContactName == prevSelected.ContactName))
                         {
@@ -547,7 +647,9 @@ namespace phonetolinux.ViewModels
                         }
                     }
 
-                    if (toSelect != null)
+                    FilterConversations();
+
+                    if (toSelect != null && RecentConversations.Contains(toSelect))
                     {
                         SelectedConversation = toSelect;
                     }
@@ -563,7 +665,7 @@ namespace phonetolinux.ViewModels
         private string ResolveContactName(string rawPhoneNumber, string? serverContactName)
         {
             if (!string.IsNullOrWhiteSpace(serverContactName) && serverContactName != rawPhoneNumber && !serverContactName.StartsWith("+")) return serverContactName;
-            if (string.IsNullOrWhiteSpace(rawPhoneNumber)) return "Unknown Contact";
+            if (string.IsNullOrWhiteSpace(rawPhoneNumber)) return "Nieznany kontakt";
             if (rawPhoneNumber.Any(char.IsLetter)) return rawPhoneNumber;
 
             string cleanTarget = GetLast9Digits(rawPhoneNumber);
@@ -670,6 +772,7 @@ namespace phonetolinux.ViewModels
             bool success = await _conversationsPlugin.DeleteConversationAsync(targetAddress);
             if (success)
             {
+                _allConversations.Remove(conversation);
                 RecentConversations.Remove(conversation);
                 if (PhoneNumber == targetAddress || ContactName == conversation.ContactName)
                 {
@@ -774,7 +877,7 @@ namespace phonetolinux.ViewModels
         public void OnPairingCompleted()
         {
             IsPaired = true;
-            SelectedTabIndex = 0;
+            SelectedTabIndex = 2;
             
             // Read the IP directly from the secured pairing file right after pairing
             string pairedFilePath = Path.Combine(_storageDirectory, "paired_device.dat");
@@ -790,6 +893,7 @@ namespace phonetolinux.ViewModels
                         string? savedIp = ipProp.GetString();
                         if (!string.IsNullOrEmpty(savedIp))
                         {
+                            ConnectedDeviceIp = savedIp;
                             _phoneSsePlugin.Initialize(savedIp, 5000);
                         }
                     }
@@ -799,6 +903,8 @@ namespace phonetolinux.ViewModels
                     Console.WriteLine($"[PAIRING ERROR] Could not read IP for SSE initialization: {ex.Message}");
                 }
             }
+
+            _ = LoadConversationsAsync();
         }
 
         [RelayCommand]

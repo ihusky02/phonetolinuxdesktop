@@ -49,6 +49,7 @@ install -m 644 "$ROOT_DIR/Assets/icon.png" "$STAGE_DIR/meta/gui/phonetolinuxdesk
 
 cat > "$STAGE_DIR/meta/snap.yaml" <<EOF
 name: phonetolinuxdesktop
+title: PhoneToLinux Desktop
 version: '${VERSION}'
 summary: Desktop client for PhoneToLinux Android integration
 description: |
@@ -64,7 +65,6 @@ license: GPL-3.0-only
 apps:
   phonetolinuxdesktop:
     command: bin/phonetolinux-launch
-    desktop: meta/gui/phonetolinuxdesktop.desktop
     plugs:
       - desktop
       - desktop-legacy
@@ -103,6 +103,13 @@ plugs:
     interface: content
     target: \$SNAP/data-dir/sounds
     default-provider: gtk-common-themes
+links:
+  source-code:
+    - https://github.com/ihusky02/phonetolinuxdesktop
+  issues:
+    - https://github.com/ihusky02/phonetolinuxdesktop/issues
+  website:
+    - https://github.com/ihusky02/phonetolinuxdesktop
 EOF
 
 echo "[3/4] Validating snap skeleton..."

@@ -24,7 +24,7 @@ public class SettingsViewModel : ReactiveObject
         // Call the service we created earlier
         var (hasUpdate, version, changelog, url) = await UpdateService.CheckForUpdatesAsync();
 
-        if (hasUpdate)
+        if (hasUpdate && !string.IsNullOrEmpty(url))
         {
             // TODO: Show a dialog to the user like: "New version {version} available! Update now?"
             // If user agrees, trigger the installation:

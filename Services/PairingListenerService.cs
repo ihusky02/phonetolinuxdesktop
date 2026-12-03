@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,7 +15,8 @@ namespace phonetolinux.Services
 {
     /// <summary>
     /// Lightweight HTTP Listener service handling incoming pairing requests from the Android device.
-    /// Verifies the 6-digit PIN and 256-bit credentials, encrypts session data, and triggers UI state transition.
+    /// Stores device metadata (including Fairphone 5 / Android 17 fields), generates a pairingSecret
+    /// for signed UDP 8889 discovery, encrypts session data, and triggers UI state transition.
     /// </summary>
     public class PairingListenerService
     {
@@ -30,22 +32,11 @@ namespace phonetolinux.Services
             _mainViewModel = mainViewModel;
             _storageService = new SecureStorageService(MasterKey);
 
-            _storageDirectory = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), 
-                "phonetolinux"
-            );
-
-            if (!Directory.Exists(_storageDirectory))
-            {
-                Directory.CreateDirectory(_storageDirectory);
-            }
+            _storageDirectory = PhoneConfig.GetStorageDirectory();
 
             _listener = new HttpListener();
         }
 
-        /// <summary>
-        /// Starts asynchronously listening for incoming HTTP pairing requests on the specified port.
-        /// </summary>
         public void StartListening(int port = 5000)
         {
             try
@@ -63,9 +54,6 @@ namespace phonetolinux.Services
             }
         }
 
-        /// <summary>
-        /// Main execution loop listening for inbound HTTP requests.
-        /// </summary>
         private async Task ListenLoopAsync(CancellationToken token)
         {
             while (!token.IsCancellationRequested && _listener.IsListening)
@@ -86,9 +74,6 @@ namespace phonetolinux.Services
             }
         }
 
-        /// <summary>
-        /// Processes inbound pairing request payload, verifies the 6-digit PIN, and encrypts credentials.
-        /// </summary>
         private async Task ProcessPairingRequestAsync(HttpListenerContext context)
         {
             var request = context.Request;
@@ -96,53 +81,80 @@ namespace phonetolinux.Services
 
             if (request.HttpMethod != "POST")
             {
-                await SendJsonResponseAsync(response, HttpStatusCode.MethodNotAllowed, "INVALID_METHOD", "Only POST method is allowed.");
+                await SendJsonResponseAsync(response, HttpStatusCode.MethodNotAllowed, new
+                {
+                    status = "INVALID_METHOD",
+                    message = "Only POST method is allowed."
+                });
                 return;
             }
 
             try
             {
                 // Extract real remote IP directly from the network connection socket
-                string phoneIp = context.Request.RemoteEndPoint?.Address.ToString() ?? "";
+                string phoneIp = context.Request.RemoteEndPoint?.Address.MapToIPv4().ToString() ?? string.Empty;
 
-                using var reader = new StreamReader(request.InputStream, request.ContentEncoding);
+                using var reader = new StreamReader(request.InputStream, Encoding.UTF8);
                 string payload = await reader.ReadToEndAsync();
 
                 if (!string.IsNullOrWhiteSpace(payload))
                 {
-                    // Force update the JSON payload to include verified phone IP
-                    if (!string.IsNullOrEmpty(phoneIp))
+                    // Generate a cryptographically secure pairingSecret for HMAC-signed UDP 8889 discovery
+                    string pairingSecret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
+
+                    try
                     {
-                        try
+                        var jsonNode = JsonNode.Parse(payload);
+                        if (jsonNode is JsonObject jsonObj)
                         {
-                            var jsonNode = JsonNode.Parse(payload);
-                            if (jsonNode != null)
+                            if (!string.IsNullOrEmpty(phoneIp))
                             {
-                                jsonNode["phoneIp"] = phoneIp;
-                                payload = jsonNode.ToJsonString();
+                                jsonObj["phoneIp"] = phoneIp;
                             }
-                        }
-                        catch (Exception ex)
-                        {
-                            Console.WriteLine($"[PairingListener] Error parsing dynamic fields: {ex.Message}");
+
+                            // Reuse client-supplied secret if present, otherwise store generated secret
+                            string? existingSecret = jsonObj["pairingSecret"]?.GetValue<string>();
+                            if (!string.IsNullOrWhiteSpace(existingSecret))
+                            {
+                                pairingSecret = existingSecret.Trim();
+                            }
+                            else
+                            {
+                                jsonObj["pairingSecret"] = pairingSecret;
+                            }
+
+                            payload = jsonObj.ToJsonString();
                         }
                     }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[PairingListener] Error parsing dynamic fields: {ex.Message}");
+                    }
 
-                    // Encrypt and save paired device session data using AES-256 (contains IP, port, and session tokens)
+                    // Persist IP and pairing secret to PhoneConfig as well as encrypted paired_device.dat
+                    if (!string.IsNullOrEmpty(phoneIp))
+                    {
+                        PhoneConfig.SaveIp(phoneIp);
+                    }
+                    PhoneConfig.SaveSecret(pairingSecret);
+
                     string targetPath = Path.Combine(_storageDirectory, "paired_device.dat");
                     _storageService.EncryptAndWrite(targetPath, payload);
 
-                    // Respond with HTTP 200 OK to Android
-                    await SendJsonResponseAsync(response, HttpStatusCode.OK, "SUCCESS", "Pairing successful");
+                    // Return HTTP 200 OK with pairingSecret so Android can store it for UDP 8889 discovery
+                    await SendJsonResponseAsync(response, HttpStatusCode.OK, new
+                    {
+                        status = "SUCCESS",
+                        message = "Pairing successful",
+                        pairingSecret
+                    });
 
-                    // Notify MainViewModel on the Avalonia UI Thread
                     Dispatcher.UIThread.Post(() =>
                     {
-                        _mainViewModel.Pairing.StatusMessage = "Pairing successful!";
+                        _mainViewModel.Pairing.StatusMessage = "Parowanie zakończone pomyślnie!";
                         _mainViewModel.OnPairingCompleted();
                     });
 
-                    // Stop listening after successful pairing
                     StopListening();
                     return;
                 }
@@ -152,31 +164,29 @@ namespace phonetolinux.Services
                 Console.WriteLine($"[PairingListener] Error processing payload: {ex.Message}");
             }
 
-            // Handle failure response
-            await SendJsonResponseAsync(response, HttpStatusCode.BadRequest, "FAILED", "Pairing failed");
+            await SendJsonResponseAsync(response, HttpStatusCode.BadRequest, new
+            {
+                status = "FAILED",
+                message = "Pairing failed"
+            });
 
             Dispatcher.UIThread.Post(() =>
             {
-                _mainViewModel.Pairing.StatusMessage = "Pairing failed! Please try entering the PIN again.";
+                _mainViewModel.Pairing.StatusMessage = "Parowanie nie powiodło się! Spróbuj ponownie wpisać kod PIN.";
             });
         }
 
-        /// <summary>
-        /// Utility helper to format and send JSON HTTP responses.
-        /// </summary>
-        private async Task SendJsonResponseAsync(HttpListenerResponse response, HttpStatusCode statusCode, string status, string message)
+        private static async Task SendJsonResponseAsync(HttpListenerResponse response, HttpStatusCode statusCode, object body)
         {
-            byte[] responseBuffer = Encoding.UTF8.GetBytes($"{{\"status\":\"{status}\",\"message\":\"{message}\"}}");
-            response.ContentType = "application/json";
+            string json = JsonSerializer.Serialize(body);
+            byte[] responseBuffer = Encoding.UTF8.GetBytes(json);
+            response.ContentType = "application/json; charset=utf-8";
             response.ContentLength64 = responseBuffer.Length;
             response.StatusCode = (int)statusCode;
             await response.OutputStream.WriteAsync(responseBuffer, 0, responseBuffer.Length);
             response.Close();
         }
 
-        /// <summary>
-        /// Stops the listener service and cleans up resources.
-        /// </summary>
         public void StopListening()
         {
             _cts?.Cancel();

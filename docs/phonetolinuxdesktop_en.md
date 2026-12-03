@@ -1,6 +1,6 @@
 # Technical Documentation: PhoneToLinux Desktop
 
-**Version:** 1.0.9
+**Version:** 1.1.0
 **Target Framework:** .NET 10.0 (`net10.0`) / Linux (x64)  
 **UI Framework:** Avalonia UI 11  
 **Project File:** `phonetolinux.csproj`  
@@ -82,7 +82,7 @@ Directory layout and source file descriptions:
 | TCP 5000 (Phone)  | HTTP/SSE| REST API (calls, SMS, contacts) + SSE Event Stream      |
 | TCP 5000 (Desktop)| HTTP    | Desktop pairing handshake listener (PairingListener)    |
 | TCP 5001 (Phone)  | WebDAV  | Remote file storage access (Upload / Download)          |
-| UDP 5002 (Phone)  | UDP     | Signed UDP broadcast listener (Auto-discovery)          |
+| UDP 8889 (Phone)  | UDP     | Signed UDP broadcast listener (Auto-discovery)          |
 +-------------------+---------+---------------------------------------------------------+
 ```
 
@@ -101,4 +101,4 @@ To eliminate manual IP prompt dialogs during storage browsing, `DeviceIpResolver
 - **AES-256-CBC Encryption**: Session credentials and pairing data are secured using AES-256 with key derivation from device MAC addresses and pairing PINs (`DevicePairingService`).
 
 ---
-*Technical documentation for PhoneToLinux Desktop (Version 1.0.9).*
+*Technical documentation for PhoneToLinux Desktop (Version 1.1.0).*

@@ -2,91 +2,46 @@
 
 # PhoneToLinux Desktop
 
-A modern desktop application built with Avalonia UI and .NET 8 for integrating Android smartphones directly into the Linux desktop environment.
+A modern desktop application built with Avalonia UI and .NET 10 for integrating Android smartphones (including Android 17 / LineageOS 24.0 and Fairphone 5) directly into the Linux desktop environment.
 
 ---
 
 ## 🇬🇧 English Documentation
 
 ### What Works
-- **Voice Calls**: Place and receive phone calls directly from Linux with real-time notification overlays and built-in dialer.
-- **SMS Integration**: Send and receive SMS messages with real-time conversation synchronization.
-- **Contact Search & Filtering**: Keyboard typing autocomplete and dynamic search filtering directly in the Contacts tab.
-- **Multi-Number Contacts**: Support for displaying and selecting from all phone numbers assigned to a single contact via dropdown lists.
-- **IP Auto-Detection**: Seamless automatic IP resolution (`DeviceIpResolver`) for remote file storage browsing without manual IP entry.
-- **Remote File Browser**: Browse internal phone storage, upload, and download files over WebDAV.
+- **Fairphone 5 & Android 17 Support**: Dedicated Fairphone 5 (`FP5`) recognition with custom device graphic, Android 17 (`API 37`) support, battery/charging telemetry, and `ACCESS_LOCAL_NETWORK` diagnostics.
+- **Voice Calls & Bluetooth Audio**: Place, answer, and end phone calls with real-time SSE state synchronization (`incoming_call`, `call_active`, `call_ended`) and Bluetooth HFP / LE Audio routing.
+- **SMS Integration**: Send and receive SMS messages with real-time UTF-8 SSE synchronization.
+- **Contact Search & Multi-Number Support**: Dynamic keyboard autocomplete, search filtering, and dropdown selector for contacts with multiple phone numbers.
+- **IP Auto-Detection**: Signed UDP discovery (port `8889`), saved IP + `/ping` fallback, and local subnet scanning (`DeviceIpResolver`).
+- **Remote File Browser (WebDAV)**: Browse, download, upload, create folders (`MKCOL`), delete items (`DELETE`), and inspect metadata (`HEAD`) over WebDAV (port `5001`).
 - **Native Notifications**: Linux desktop notifications via `notify-send`.
-- **Security & Privacy**: AES-256 encrypted session storage, cryptographically derived master keys, and patched D-Bus protocols.
-- **Software Center Integration**: AppStream metainfo support for Fedora Software Center changelogs.
-- **Auto-Update System**: One-click update mechanism via settings.
+- **Security & Privacy**: AES-256 encrypted session storage, HMAC-SHA256 discovery, and patched D-Bus protocols.
 
-### Installation
+### Installation (Snap)
 
-#### 🟦 Fedora (via Copr Repository)
-
-You can install `phonetolinuxdesktop` directly from the Fedora Copr repository:
-
-1. **Enable the Copr repository:**
-   ```bash
-   sudo dnf copr enable stanislav1988/phonetolinuxdesktop
-   ```
-
-2. **Install the package:**
-   ```bash
-   sudo dnf install phonetolinuxdesktop
-   ```
-
-3. **Run the application:**
-   ```bash
-   phonetolinuxdesktop
-   ```
-
-#### 🌀 ~~Debian / Ubuntu (.deb Package) [OUTDATED / DEPRECATED]~~
-
-> ⚠️ **Notice:** Manual installation via `.deb` package links is **outdated / deprecated**. Please install `phonetolinuxdesktop` via the official Fedora Copr repository or build from source.
-
-~~Download the `.deb` package directly from Google Drive and install it manually:~~  
-~~`sudo apt install ./phonetolinuxdesktop*.deb`~~
+```bash
+sudo snap install --dangerous ./phonetolinuxdesktop_1.1.0_amd64.snap
+phonetolinuxdesktop
+```
 
 ---
 
 ## 🇵🇱 Polska Dokumentacja
 
 ### Co działa
-- **Połączenia głosowe**: Wykonywanie i odbieranie połączeń telefonicznych z nakładką powiadomień i wbudowanym dialerem.
-- **Wiadomości SMS**: Wysyłanie i odbieranie wiadomości z pełną synchronizacją wątków w czasie rzeczywistym.
-- **Wyszukiwanie i filtrowanie kontaktów**: Dynamiczne podpowiadanie i filtrowanie kontaktów z klawiatury w zakładce kontaktów.
-- **Kontakty z wieloma numerami**: Obsługa wyświetlania i wyboru spośród wszystkich numerów telefonów przypisanych do pojedynczego kontaktu za pomocą rozwijanej listy.
-- **Automatyczne wykrywanie IP**: Moduł `DeviceIpResolver` automatycznie wykrywa i łączy się z telefonem w sieci lokalnej bez konieczności ręcznego podawania IP.
-- **Eksplorator plików**: Przeglądanie pamięci telefonu, pobieranie oraz wysyłanie plików przez protokół WebDAV.
-- **Powiadomienia natywne**: Powiadomienia w systemie Linux przy użyciu `notify-send`.
-- **Integracja z Centrum Oprogramowania**: Obsługa AppStream metainfo dla historii zmian w sklepach z aplikacjami Fedory.
-- **Bezpieczeństwo**: Szyfrowanie sesji kluczem AES-256 oraz aktualne pakiety bezpieczeństwa.
+- **Obsługa Fairphone 5 i Android 17**: Rozpoznawanie Fairphone 5 (`FP5`) z dedykowaną grafiką, wsparcie Androida 17 (`LineageOS 24.0`), status baterii oraz komunikaty diagnostyczne dla uprawnienia sieci lokalnej.
+- **Połączenia głosowe i audio Bluetooth**: Wykonywanie, odbieranie i kończenie połączeń z synchronizacją SSE (`incoming_call`, `call_active`, `call_ended`) i przełącznikiem audio Bluetooth (HFP / LE Audio).
+- **Wiadomości SMS**: Wysyłanie i odbieranie SMS z synchronizacją wątków w czasie rzeczywistym przez UTF-8 SSE.
+- **Kontakty z wieloma numerami**: Dynamiczne wyszukiwanie z klawiatury i lista rozwijana numerów.
+- **Automatyczne wykrywanie IP**: Podpisane odkrywanie UDP (port `8889`), fallback po zapisanym IP + `/ping` oraz skanowanie podsieci.
+- **Eksplorator plików (WebDAV)**: Przeglądanie, pobieranie, wysyłanie, tworzenie katalogów (`MKCOL`), usuwanie (`DELETE`) oraz metadane (`HEAD`) na porcie `5001`.
+- **Powiadomienia natywne**: Powiadomienia systemowe (`notify-send`).
+- **Bezpieczeństwo**: Szyfrowanie sesji kluczem AES-256 oraz aktualne pakiety D-Bus.
 
-### Instalacja
+### Instalacja (Snap)
 
-#### 🟦 Fedora (repozytorium Copr)
-
-Możesz zainstalować pakiet `phonetolinuxdesktop` bezpośrednio z repozytorium Fedora Copr:
-
-1. **Włącz repozytorium Copr:**
-   ```bash
-   sudo dnf copr enable stanislav1988/phonetolinuxdesktop
-   ```
-
-2. **Zainstaluj pakiet:**
-   ```bash
-   sudo dnf install phonetolinuxdesktop
-   ```
-
-3. **Uruchom aplikację:**
-   ```bash
-   phonetolinuxdesktop
-   ```
-
-#### 🌀 ~~Debian / Ubuntu (Pakiet .deb) [PRZESTARZAŁE / NIEAKTUALNE]~~
-
-> ⚠️ **Uwaga:** Ręczna instalacja z pakietu `.deb` z dysku Google jest **nieaktualna i przestarzała**. Zaleca się instalację pakietu z repozytorium Fedora Copr lub kompilację ze źródeł.
-
-~~Pobierz pakiet `.deb` z Google Drive i zainstaluj go ręcznie:~~  
-~~`sudo apt install ./phonetolinuxdesktop*.deb`~~
+```bash
+sudo snap install --dangerous ./phonetolinuxdesktop_1.1.0_amd64.snap
+phonetolinuxdesktop
+```

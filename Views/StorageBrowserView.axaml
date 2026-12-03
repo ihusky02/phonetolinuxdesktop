@@ -6,12 +6,12 @@
              x:Class="phonetolinux.Views.StorageBrowserView"
              x:DataType="vm:StorageBrowserViewModel">
 
-    <Grid RowDefinitions="Auto, Auto, *">
+    <Grid RowDefinitions="Auto, Auto, Auto, Auto, *">
         <!-- Section Header -->
         <StackPanel Grid.Row="0" Margin="2,0,0,12">
             <TextBlock Text="Pliki urządzenia" FontSize="22" FontWeight="SemiBold"
                        Foreground="{DynamicResource TextPrimaryBrush}"/>
-            <TextBlock Text="Przeglądaj, pobieraj i wysyłaj pliki przez WebDAV" FontSize="12.5"
+            <TextBlock Text="Przeglądaj, pobieraj, wysyłaj, twórz foldery i usuwaj pliki przez WebDAV (port 5001)" FontSize="12.5"
                        Foreground="{DynamicResource TextSecondaryBrush}"/>
         </StackPanel>
 
@@ -19,8 +19,8 @@
         <Border Grid.Row="1"
                 Classes="win-card"
                 Padding="10"
-                Margin="0,0,0,12">
-            <Grid ColumnDefinitions="Auto, *, Auto, Auto">
+                Margin="0,0,0,10">
+            <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto">
                 <Button Grid.Column="0"
                         Classes="subtle-card-btn"
                         Command="{Binding NavigateUpCommand}"
@@ -51,6 +51,17 @@
                 </Button>
 
                 <Button Grid.Column="3"
+                        Classes="subtle-card-btn"
+                        Command="{Binding ToggleCreateFolderCommand}"
+                        Margin="0,0,8,0"
+                        ToolTip.Tip="Utwórz nowy folder (MKCOL)">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <fi:SymbolIcon Symbol="FolderAdd" FontSize="15"/>
+                        <TextBlock Text="Nowy folder" FontSize="13"/>
+                    </StackPanel>
+                </Button>
+
+                <Button Grid.Column="4"
                         Classes="accent-btn"
                         Command="{Binding UploadFileCommand}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -61,8 +72,61 @@
             </Grid>
         </Border>
 
-        <!-- Main File Browser Table and Selection Action Bar -->
+        <!-- Inline New Folder (MKCOL) Bar -->
         <Border Grid.Row="2"
+                Classes="win-card"
+                Padding="10"
+                Margin="0,0,0,10"
+                IsVisible="{Binding IsCreateFolderVisible}">
+            <Grid ColumnDefinitions="*, Auto, Auto">
+                <TextBox Grid.Column="0"
+                         Text="{Binding NewFolderName, Mode=TwoWay}"
+                         Watermark="Nazwa nowego folderu..."
+                         Background="{DynamicResource InputBackground}"
+                         BorderBrush="{DynamicResource CardBorderBrush}"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         CornerRadius="6"
+                         Margin="0,0,8,0"/>
+                <Button Grid.Column="1"
+                        Classes="accent-btn"
+                        Content="Utwórz"
+                        Command="{Binding CreateFolderCommand}"
+                        Margin="0,0,6,0"/>
+                <Button Grid.Column="2"
+                        Classes="ghost-btn"
+                        Content="Anuluj"
+                        Command="{Binding ToggleCreateFolderCommand}"/>
+            </Grid>
+        </Border>
+
+        <!-- Status / Scoped Storage 403 / Timeout Banner -->
+        <Border Grid.Row="3"
+                Background="{DynamicResource DangerSoftBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,8"
+                Margin="0,0,0,10"
+                IsVisible="{Binding StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+            <Grid ColumnDefinitions="*, Auto">
+                <TextBlock Grid.Column="0"
+                           Text="{Binding StatusMessage}"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           FontSize="12.5"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"/>
+                <Button Grid.Column="1"
+                        Classes="ghost-btn"
+                        Padding="6,2"
+                        ToolTip.Tip="Zamknij komunikat"
+                        Command="{Binding DismissStatusCommand}">
+                    <fi:SymbolIcon Symbol="Dismiss" FontSize="14"/>
+                </Button>
+            </Grid>
+        </Border>
+
+        <!-- Main File Browser Table and Selection Action Bar -->
+        <Border Grid.Row="4"
                 Classes="win-card"
                 Padding="8">
             <Grid RowDefinitions="*, Auto">
@@ -77,7 +141,7 @@
                              PointerPressed="DataGrid_PointerPressed"
                              DragDrop.AllowDrop="True">
                     <dg:DataGrid.Columns>
-                        <dg:DataGridTemplateColumn Header="Typ" Width="64">
+                        <dg:DataGridTemplateColumn Header="Typ" Width="60">
                             <dg:DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <TextBlock Text="{Binding Icon}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -86,7 +150,8 @@
                         </dg:DataGridTemplateColumn>
 
                         <dg:DataGridTextColumn Header="Nazwa" Binding="{Binding Name}" Width="*"/>
-                        <dg:DataGridTextColumn Header="Rozmiar" Binding="{Binding FormattedSize}" Width="130"/>
+                        <dg:DataGridTextColumn Header="Rozmiar" Binding="{Binding FormattedSize}" Width="115"/>
+                        <dg:DataGridTextColumn Header="Zmodyfikowano" Binding="{Binding FormattedLastModified}" Width="145"/>
                     </dg:DataGrid.Columns>
                 </dg:DataGrid>
 
@@ -99,14 +164,32 @@
                         Margin="0,8,0,0"
                         CornerRadius="8"
                         IsVisible="{Binding SelectedFile, Converter={x:Static ObjectConverters.IsNotNull}}">
-                    <Grid ColumnDefinitions="*, Auto">
-                        <TextBlock Grid.Column="0"
-                                   Text="{Binding SelectedFile.Name}"
-                                   VerticalAlignment="Center"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextPrimaryBrush}"
-                                   TextTrimming="CharacterEllipsis"/>
+                    <Grid ColumnDefinitions="*, Auto, Auto">
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
+                            <TextBlock Text="{Binding SelectedFile.Name}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <TextBlock FontSize="11.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}">
+                                <Run Text="{Binding SelectedFile.FormattedSize}"/>
+                                <Run Text="  •  "/>
+                                <Run Text="{Binding SelectedFile.FormattedLastModified}"/>
+                            </TextBlock>
+                        </StackPanel>
+
                         <Button Grid.Column="1"
+                                Classes="danger-btn"
+                                Margin="0,0,8,0"
+                                ToolTip.Tip="Usuń z telefonu (WebDAV DELETE)"
+                                Command="{Binding DeleteSelectedItemCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <fi:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#FFFFFF"/>
+                                <TextBlock Text="Usuń" FontSize="13" Foreground="#FFFFFF"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Grid.Column="2"
                                 Classes="accent-btn"
                                 Command="{Binding DownloadFileCommand}">
                             <StackPanel Orientation="Horizontal" Spacing="6">

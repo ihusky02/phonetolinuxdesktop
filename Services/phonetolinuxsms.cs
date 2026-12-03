@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
-using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -9,13 +8,14 @@ namespace phonetolinux.Services
 {
     public class IncomingSmsMessage
     {
-        public string sender { get; set; }
-        public string text { get; set; }
+        public string sender { get; set; } = string.Empty;
+        public string text { get; set; } = string.Empty;
     }
 
     public class PhonetoLinuxSMS
     {
         private readonly HttpClient _httpClient;
+        private readonly SmsPlugin _smsPlugin;
 
         public PhonetoLinuxSMS()
         {
@@ -23,50 +23,25 @@ namespace phonetolinux.Services
             {
                 Timeout = TimeSpan.FromSeconds(5)
             };
+            _smsPlugin = new SmsPlugin(_httpClient);
         }
 
         private string GetBaseUrl() => PhoneConfig.GetBaseUrl();
 
-        // Wysyłanie wiadomości SMS
-        public async Task<bool> SendSmsAsync(string phoneNumber, string messageText)
-        {
-            try
-            {
-                string url = $"{GetBaseUrl()}/send-sms";
-                
-                var payload = new 
-                { 
-                    phone = phoneNumber, 
-                    message = messageText 
-                };
-                
-                string jsonPayload = JsonSerializer.Serialize(payload);
-                var content = new StringContent(jsonPayload, Encoding.UTF8, "application/json");
+        public Task<bool> SendSmsAsync(string phoneNumber, string messageText) =>
+            _smsPlugin.SendSmsAsync(phoneNumber, messageText);
 
-                HttpResponseMessage response = await _httpClient.PostAsync(url, content);
-                
-                if (!response.IsSuccessStatusCode)
-                {
-                    string errorDetails = await response.Content.ReadAsStringAsync();
-                    Console.WriteLine($"[SMS ERROR] Status: {response.StatusCode}, Odpowiedź: {errorDetails}, URL: {url}");
-                }
-
-                return response.IsSuccessStatusCode;
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Błąd podczas wysyłania SMS-a: {ex.Message}");
-                return false;
-            }
-        }
-
-        // Pobieranie przychodzących SMS-ów z telefonu (dla widoku desktopowego w Avalonia)
         public async Task<List<IncomingSmsMessage>> GetIncomingSmsAsync()
         {
+            if (string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
+            {
+                return new List<IncomingSmsMessage>();
+            }
+
             try
             {
                 string url = $"{GetBaseUrl()}/incoming-sms";
-                HttpResponseMessage response = await _httpClient.GetAsync(url);
+                using HttpResponseMessage response = await _httpClient.GetAsync(url);
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -75,9 +50,9 @@ namespace phonetolinux.Services
                     return JsonSerializer.Deserialize<List<IncomingSmsMessage>>(jsonResponse, options) ?? new List<IncomingSmsMessage>();
                 }
             }
-            catch (Exception)
+            catch
             {
-                // Ignorujemy chwilowe błędy sieciowe lub stan IDLE w tle, gdy telefon jest nieaktywny
+                // Ignore transient network errors when idle
             }
 
             return new List<IncomingSmsMessage>();

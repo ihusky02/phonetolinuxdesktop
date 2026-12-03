@@ -22,21 +22,18 @@ public class UpdateInfo
 
 public static class UpdateService
 {
-    // Direct raw URL to version.json hosted on GitHub repository
     private const string VersionJsonUrl = "https://raw.githubusercontent.com/ihusky02/phonetolinuxdesktop/refs/heads/main/version.json";
 
-    public static async Task<(bool hasUpdate, string newVersion, string changelog, string downloadUrl)> CheckForUpdatesAsync()
+    public static async Task<(bool hasUpdate, string? newVersion, string? changelog, string? downloadUrl)> CheckForUpdatesAsync()
     {
         try
         {
-            using var client = new HttpClient();
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
             client.DefaultRequestHeaders.Add("User-Agent", "phonetolinux-updater");
 
-            // Fetch the raw string from GitHub
             string json = await client.GetStringAsync(VersionJsonUrl);
             json = json.Trim();
 
-            // If the response accidentally starts with "JSON", clean it up to extract the valid JSON object
             if (!json.StartsWith("{"))
             {
                 int firstBrace = json.IndexOf('{');
@@ -46,20 +43,14 @@ public static class UpdateService
                 }
             }
 
-            Console.WriteLine($"[UPDATE DEBUG] Cleaned response: {json}");
-
-            // Deserialize JSON string into UpdateInfo object
             var updateInfo = JsonSerializer.Deserialize<UpdateInfo>(json);
             if (updateInfo == null || string.IsNullOrEmpty(updateInfo.Version))
             {
                 return (false, null, null, null);
             }
 
-            // Retrieve current assembly version and parse target version
             Version currentVersion = typeof(UpdateService).Assembly.GetName().Version ?? new Version(1, 0, 0, 0);
             Version latestVersion = new Version(updateInfo.Version);
-
-            Console.WriteLine($"[UPDATE DEBUG] Current version: {currentVersion} | Latest version: {latestVersion}");
 
             if (latestVersion > currentVersion)
             {
@@ -78,25 +69,31 @@ public static class UpdateService
     {
         try
         {
-            using var client = new HttpClient();
-            client.DefaultRequestHeaders.Add("User-Agent", "phonetolinux-updater");
-
-            Console.WriteLine($"[UPDATE DEBUG] Downloading binary package from: {downloadUrl}");
-            byte[] fileBytes = await client.GetByteArrayAsync(downloadUrl);
-
-            string tempFilePath = Path.Combine(Path.GetTempPath(), "phonetolinux_update.deb");
-            await File.WriteAllBytesAsync(tempFilePath, fileBytes);
-
-            Console.WriteLine($"[UPDATE DEBUG] Saved .deb to {tempFilePath}. Launching pkexec apt...");
-
-            var startInfo = new ProcessStartInfo
+            if (downloadUrl.EndsWith(".snap", StringComparison.OrdinalIgnoreCase))
             {
-                FileName = "pkexec",
-                Arguments = $"apt install -y \"{tempFilePath}\"",
-                UseShellExecute = true
-            };
+                using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+                client.DefaultRequestHeaders.Add("User-Agent", "phonetolinux-updater");
 
-            Process.Start(startInfo);
+                byte[] fileBytes = await client.GetByteArrayAsync(downloadUrl);
+                string tempFilePath = Path.Combine(Path.GetTempPath(), "phonetolinuxdesktop_update.snap");
+                await File.WriteAllBytesAsync(tempFilePath, fileBytes);
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "pkexec",
+                    Arguments = $"snap install --dangerous \"{tempFilePath}\"",
+                    UseShellExecute = false
+                });
+                return;
+            }
+
+            // Open release download page in default browser
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "xdg-open",
+                Arguments = downloadUrl,
+                UseShellExecute = false
+            });
         }
         catch (Exception ex)
         {

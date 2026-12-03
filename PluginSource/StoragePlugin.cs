@@ -21,6 +21,7 @@ namespace phonetolinux.PluginSource
 
         // Required interface events with Action delegates
         public event Action<string, string>? OnCallReceived;
+        public event Action<string>? OnCallActive;
         public event Action? OnCallEnded;
         public event Action<string, string>? OnSmsReceived;
 
@@ -43,7 +44,7 @@ namespace phonetolinux.PluginSource
         /// </summary>
         public bool OnDeviceConnected(string phoneIp)
         {
-            int port = 5000;
+            int port = 5001;
             string webdavUri = $"dav://{phoneIp}:{port}/";
 
             // 1. Mount network location using GVfs
@@ -63,7 +64,7 @@ namespace phonetolinux.PluginSource
         /// </summary>
         public bool OnDeviceDisconnected(string phoneIp)
         {
-            int port = 5000;
+            int port = 5001;
             string webdavUri = $"dav://{phoneIp}:{port}/";
 
             // 1. Remove GTK bookmark entry

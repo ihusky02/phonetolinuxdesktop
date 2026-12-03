@@ -1,6 +1,10 @@
 bin/
 obj/
+out/
+Library/
 *.deb
+*.rpm
+*.snap
 .DS_Store
 .vscode/
 /Views/DebugWindow.axaml
@@ -10,9 +14,15 @@ pkg/opt/androidcallbridge/
 *.dll
 vendor/
 nuget.config
+Nuget.config
 debian/
-nupkgs
+nupkgs/
 Folder.DotSettings.user
 FodyWeavers.xml
 FodyWeavers.xsd
 .codex/out/
+.avalonia-build-tasks/
+snap/parts/
+snap/stage/
+snap/prime/
+snap/.snapcraft/

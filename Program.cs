@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Avalonia;
 
 namespace phonetolinux
@@ -15,7 +15,7 @@ namespace phonetolinux
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Wystąpił krytyczny błąd w aplikacji: {ex.Message}");
+                Console.WriteLine($"Wystąpił krytyczny błąd w aplikacji: {ex}");
             }
         }
 

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -13,38 +12,38 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Styling;
 using Avalonia.Threading;
-using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using phonetolinux.Services;
 using phonetolinux.Models;
 using PhoneToLinux.Security;
-using phonetolinux.Plugins; 
-using phonetolinux.ViewModels;
+using phonetolinux.Plugins;
 
 namespace phonetolinux.ViewModels
 {
     public partial class MainViewModel : ObservableObject
     {
         private static readonly byte[] MasterKey = SHA256.HashData(Encoding.UTF8.GetBytes("PhoneToLinux_MasterKey2026_Salt"));
-        private static readonly HttpClient SharedHttpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+        private static readonly HttpClient SharedHttpClient = new() { Timeout = TimeSpan.FromSeconds(5) };
 
         private readonly SecureStorageService _storageService;
         private readonly ContactsPlugin _contactsPlugin;
         private readonly SmsPlugin _smsPlugin;
         private readonly ConversationsPlugin _conversationsPlugin;
         private readonly PhoneCallPlugin _phoneCallPlugin;
-        private readonly PhoneSsePlugin _phoneSsePlugin; 
+        private readonly PhoneSsePlugin _phoneSsePlugin;
         private readonly LinuxNotificationPlugin _notificationPlugin;
+        private readonly DeviceInfoService _deviceInfoService;
+        private readonly BluetoothAudioService _bluetoothAudioService;
         private readonly EmojiPlugin _emojiPlugin = new();
         private readonly string _storageDirectory;
         private PairingListenerService? _pairingListener;
 
+        private string? _lastNotifiedIncomingCaller;
+
         [ObservableProperty]
         private bool _isPaired;
-        
+
         [ObservableProperty]
         private StorageBrowserViewModel _storageViewModel = new();
 
@@ -86,11 +85,50 @@ namespace phonetolinux.ViewModels
             }
         }
 
+        // --- CONNECTED DEVICE TELEMETRY (Fairphone 5 & Android 17) ---
+
         [ObservableProperty]
         private string _connectedDeviceName = "Telefon Android";
 
         [ObservableProperty]
+        private string _connectedDeviceSubtitle = "";
+
+        [ObservableProperty]
+        private string _connectedDeviceBatteryText = "";
+
+        [ObservableProperty]
+        private bool _isFairphone5;
+
+        [ObservableProperty]
         private string _connectedDeviceIp = "";
+
+        [ObservableProperty]
+        private bool _isSseConnected = true;
+
+        [ObservableProperty]
+        private string _connectionStatusText = "Połączono";
+
+        // --- GLOBAL & TAB ERROR / STATUS BANNERS ---
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasAppStatusBanner))]
+        private string _appStatusBanner = "";
+
+        public bool HasAppStatusBanner => !string.IsNullOrWhiteSpace(AppStatusBanner);
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasContactsStatusMessage))]
+        private string _contactsStatusMessage = "";
+
+        public bool HasContactsStatusMessage => !string.IsNullOrWhiteSpace(ContactsStatusMessage);
+
+        [RelayCommand]
+        private void DismissAppStatusBanner()
+        {
+            AppStatusBanner = string.Empty;
+        }
+
+        // --- ACTIVE CHAT & CALL STATE ---
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(HasSelectedConversation))]
@@ -139,6 +177,27 @@ namespace phonetolinux.ViewModels
         private bool _isIncomingCall = false;
 
         [ObservableProperty]
+        private string _activeCallContactName = "Nieznany kontakt";
+
+        [ObservableProperty]
+        private string _activeCallNumber = "";
+
+        [ObservableProperty]
+        private string _callStatusText = "";
+
+        [ObservableProperty]
+        private bool _isBluetoothAudioEnabled = false;
+
+        [ObservableProperty]
+        private bool _isBluetoothAudioBusy = false;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasBluetoothAudioStatus))]
+        private string _bluetoothAudioStatus = "";
+
+        public bool HasBluetoothAudioStatus => !string.IsNullOrWhiteSpace(BluetoothAudioStatus);
+
+        [ObservableProperty]
         private string _contactName = "Nieznany kontakt";
 
         [ObservableProperty]
@@ -169,10 +228,7 @@ namespace phonetolinux.ViewModels
         [ObservableProperty]
         private bool _isCheckingForUpdates;
 
-        /// <summary>
-        /// Reads the current application version directly from the executing assembly.
-        /// </summary>
-        public string CurrentVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(4) ?? "1.0.0.0";
+        public string CurrentVersion => Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.1.0";
 
         // ---------------------------------
 
@@ -205,21 +261,25 @@ namespace phonetolinux.ViewModels
             _smsPlugin = new SmsPlugin(SharedHttpClient);
             _conversationsPlugin = new ConversationsPlugin(SharedHttpClient);
             _phoneCallPlugin = new PhoneCallPlugin(SharedHttpClient);
-            _phoneSsePlugin = new PhoneSsePlugin(); 
+            _phoneSsePlugin = new PhoneSsePlugin();
             _notificationPlugin = new LinuxNotificationPlugin();
-            
-            _storageDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "phonetolinux");
-            if (!Directory.Exists(_storageDirectory)) Directory.CreateDirectory(_storageDirectory);
+            _deviceInfoService = new DeviceInfoService(SharedHttpClient);
+            _bluetoothAudioService = new BluetoothAudioService(SharedHttpClient);
+
+            _storageDirectory = PhoneConfig.GetStorageDirectory();
 
             // Subscribe to SSE plugin events
             _phoneSsePlugin.OnCallReceived += HandleIncomingCall;
+            _phoneSsePlugin.OnCallActive += HandleCallActive;
             _phoneSsePlugin.OnCallEnded += HandleCallEnded;
             _phoneSsePlugin.OnSmsReceived += HandleIncomingSms;
+            _phoneSsePlugin.OnConnectionStateChanged += HandleSseConnectionStateChanged;
 
             LoadEmojisFromPlugin();
             _pairing = new PairingViewModel();
             CheckPairingStatus();
             StartRealtimeChatPolling();
+            StartDeviceInfoPolling();
         }
 
         private void LoadEmojisFromPlugin()
@@ -254,12 +314,6 @@ namespace phonetolinux.ViewModels
                 AvailableEmojis.Add(new EmojiItemModel { Name = "rocket", Symbol = "🚀", Shortcode = ":rocket:", AssetPath = "avares://phonetolinux/Assets/Emojis/rocket.png", FluentSymbol = FluentIcons.Common.Symbol.Rocket });
                 AvailableEmojis.Add(new EmojiItemModel { Name = "dog", Symbol = "🐶", Shortcode = ":dog:", AssetPath = "avares://phonetolinux/Assets/Emojis/dog.png", FluentSymbol = FluentIcons.Common.Symbol.AnimalDog });
                 AvailableEmojis.Add(new EmojiItemModel { Name = "sparkles", Symbol = "✨", Shortcode = ":sparkles:", AssetPath = "avares://phonetolinux/Assets/Emojis/sparkles.png", FluentSymbol = FluentIcons.Common.Symbol.Sparkle });
-                AvailableEmojis.Add(new EmojiItemModel { Name = "shiba_happy", Symbol = "🐕😊", Shortcode = ":shiba_happy:", AssetPath = "avares://phonetolinux/Assets/Emojis/dog.png", FluentSymbol = FluentIcons.Common.Symbol.AnimalDog });
-                AvailableEmojis.Add(new EmojiItemModel { Name = "shiba_love", Symbol = "🐶💖", Shortcode = ":shiba_love:", AssetPath = "avares://phonetolinux/Assets/Emojis/heart.png", FluentSymbol = FluentIcons.Common.Symbol.Heart });
-                AvailableEmojis.Add(new EmojiItemModel { Name = "shiba_cool", Symbol = "😎🐕", Shortcode = ":shiba_cool:", AssetPath = "avares://phonetolinux/Assets/Emojis/dog.png", FluentSymbol = FluentIcons.Common.Symbol.Emoji });
-                AvailableEmojis.Add(new EmojiItemModel { Name = "shiba_sleep", Symbol = "💤🐶", Shortcode = ":shiba_sleep:", AssetPath = "avares://phonetolinux/Assets/Emojis/dog.png", FluentSymbol = FluentIcons.Common.Symbol.EmojiMeh });
-                AvailableEmojis.Add(new EmojiItemModel { Name = "shiba_wow", Symbol = "😲🐕", Shortcode = ":shiba_wow:", AssetPath = "avares://phonetolinux/Assets/Emojis/dog.png", FluentSymbol = FluentIcons.Common.Symbol.EmojiSurprise });
-                AvailableEmojis.Add(new EmojiItemModel { Name = "shiba_paws", Symbol = "🐾🐾", Shortcode = ":shiba_paws:", AssetPath = "avares://phonetolinux/Assets/Emojis/sparkles.png", FluentSymbol = FluentIcons.Common.Symbol.Sparkle });
             }
         }
 
@@ -269,6 +323,55 @@ namespace phonetolinux.ViewModels
             CurrentMessageText = (CurrentMessageText ?? "") + emoji;
         }
 
+        private void ApplyDeviceInfo(DeviceInfo? info)
+        {
+            if (info == null) return;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                IsFairphone5 = info.IsFairphone5;
+                ConnectedDeviceName = info.DisplayName;
+                ConnectedDeviceSubtitle = info.Subtitle;
+                ConnectedDeviceBatteryText = info.BatteryText;
+
+                if (!string.IsNullOrWhiteSpace(info.PhoneIp))
+                {
+                    ConnectedDeviceIp = info.PhoneIp;
+                }
+            });
+        }
+
+        public async Task RefreshDeviceInfoAsync()
+        {
+            string targetIp = !string.IsNullOrWhiteSpace(ConnectedDeviceIp) ? ConnectedDeviceIp : PhoneConfig.PhoneIp;
+            if (string.IsNullOrWhiteSpace(targetIp)) return;
+
+            var (info, _) = await _deviceInfoService.GetDeviceInfoAsync(targetIp);
+            if (info != null)
+            {
+                ApplyDeviceInfo(info);
+            }
+        }
+
+        private void StartDeviceInfoPolling()
+        {
+            Task.Run(async () =>
+            {
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(60));
+                    try
+                    {
+                        if (IsPaired)
+                        {
+                            await RefreshDeviceInfoAsync();
+                        }
+                    }
+                    catch { }
+                }
+            });
+        }
+
         public void CheckPairingStatus()
         {
             string pairedFilePath = Path.Combine(_storageDirectory, "paired_device.dat");
@@ -276,33 +379,42 @@ namespace phonetolinux.ViewModels
 
             if (IsPaired)
             {
-                // Open Messages tab by default to match Windows 11 Phone Link
                 SelectedTabIndex = 2;
                 ConnectedDeviceIp = PhoneConfig.PhoneIp ?? "";
                 try
                 {
                     string decryptedPayload = _storageService.ReadAndDecrypt(pairedFilePath);
-                    using var jsonDoc = JsonDocument.Parse(decryptedPayload);
-                    if (jsonDoc.RootElement.TryGetProperty("phoneIp", out var ipProp))
+                    var deviceInfo = DeviceInfoService.ParseDeviceInfoJson(decryptedPayload);
+                    ApplyDeviceInfo(deviceInfo);
+
+                    string savedIp = deviceInfo?.PhoneIp ?? "";
+                    if (!string.IsNullOrWhiteSpace(savedIp))
                     {
-                        string savedIp = ipProp.GetString() ?? "";
-                        if (!string.IsNullOrEmpty(savedIp))
+                        ConnectedDeviceIp = savedIp;
+                        if (!string.Equals(PhoneConfig.PhoneIp, savedIp, StringComparison.Ordinal))
                         {
-                            ConnectedDeviceIp = savedIp;
-                            Console.WriteLine($"[SSE START] Starting listener on IP: {savedIp}");
-                            
-                            // Initialize the SSE plugin directly based on the IP loaded from the secure file
-                            _phoneSsePlugin.Initialize(savedIp, 5000); 
+                            PhoneConfig.SaveIp(savedIp);
                         }
+                        if (!string.IsNullOrWhiteSpace(deviceInfo?.PairingSecret) &&
+                            string.IsNullOrWhiteSpace(PhoneConfig.PairingSecret))
+                        {
+                            PhoneConfig.SaveSecret(deviceInfo.PairingSecret);
+                        }
+
+                        Console.WriteLine($"[SSE START] Starting listener on IP: {savedIp}");
+                        _phoneSsePlugin.Initialize(savedIp, 5000);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
+                    {
+                        _phoneSsePlugin.Initialize(PhoneConfig.PhoneIp, 5000);
                     }
                 }
                 catch (Exception ex)
                 {
-                    // Log the error instead of swallowing it silently
                     Console.WriteLine($"[SSE ERROR] Error during SSE plugin startup: {ex.Message}");
                 }
 
-                // Preload conversations and contacts for immediate Phone Link experience
+                _ = RefreshDeviceInfoAsync();
                 _ = LoadConversationsAsync();
             }
             else
@@ -329,12 +441,9 @@ namespace phonetolinux.ViewModels
 
                 if (hasUpdate && !string.IsNullOrEmpty(downloadUrl))
                 {
-                    UpdateStatusMessage = $"Pobieranie wersji v{newVersion}...";
-                    
-                    // Download .deb package and invoke installer via pkexec
+                    UpdateStatusMessage = $"Dostępna wersja v{newVersion} — otwieranie pobierania...";
                     await UpdateService.DownloadAndInstallUpdateAsync(downloadUrl);
-                    
-                    UpdateStatusMessage = "Uruchomiono instalator. Potwierdź uprawnienia, aby zaktualizować.";
+                    UpdateStatusMessage = $"Uruchomiono aktualizację do wersji v{newVersion}.";
                 }
                 else
                 {
@@ -354,49 +463,128 @@ namespace phonetolinux.ViewModels
 
         // --- SSE Event Handlers ---
 
-        private void HandleIncomingCall(string number, string sender)
+        private void HandleSseConnectionStateChanged(bool connected, string? hint)
         {
-            // Fallback: if number is empty/unknown, try to check sender argument
-            string rawNumber = !string.IsNullOrEmpty(number) && number != "Unknown" ? number : sender;
-            if (string.IsNullOrEmpty(rawNumber)) rawNumber = "Unknown";
-
-            // Resolve contact name using the raw phone number
-            string displayName = ResolveContactName(rawNumber, null);
-
-            Console.WriteLine($"[TEST] Incoming call detected from: '{rawNumber}', Resolved Name: '{displayName}'");
-
-            _notificationPlugin.ShowNotification(
-                title: "Połączenie przychodzące",
-                message: $"{displayName} ({rawNumber})",
-                icon: "call-start",
-                urgency: "critical"
-            );
-
-            // Dispatch to UI thread to update the view and force overlay open
             Dispatcher.UIThread.Post(() =>
             {
-                PhoneNumber = rawNumber;
-                ContactName = displayName;
+                IsSseConnected = connected;
+                ConnectionStatusText = connected ? "Połączono" : "Wznawianie połączenia...";
+                if (connected)
+                {
+                    if (!string.IsNullOrWhiteSpace(AppStatusBanner) &&
+                        AppStatusBanner.Contains("strumieniem zdarzeń", StringComparison.OrdinalIgnoreCase))
+                    {
+                        AppStatusBanner = string.Empty;
+                    }
+                    _ = RefreshDeviceInfoAsync();
+                }
+                else if (!string.IsNullOrWhiteSpace(hint))
+                {
+                    AppStatusBanner = hint;
+                }
+            });
+        }
+
+        private void HandleIncomingCall(string number, string sender)
+        {
+            bool hasRealNumber = !string.IsNullOrWhiteSpace(number) &&
+                                 !string.Equals(number.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase);
+            bool hasRealSender = !string.IsNullOrWhiteSpace(sender) &&
+                                 !string.Equals(sender.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase);
+
+            string rawNumber = hasRealNumber ? number.Trim() : (hasRealSender ? sender.Trim() : "Unknown");
+            string displayName = string.Equals(rawNumber, "Unknown", StringComparison.OrdinalIgnoreCase)
+                ? "Nieznany numer"
+                : ResolveContactName(rawNumber, hasRealSender ? sender.Trim() : null);
+
+            Console.WriteLine($"[SSE CALL] incoming_call: '{rawNumber}', Resolved: '{displayName}'");
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                bool alreadyRinging = IsInCall && IsIncomingCall;
+
+                // If overlay is already open with a real caller, do not downgrade back to "Unknown"
+                if (alreadyRinging &&
+                    string.Equals(rawNumber, "Unknown", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(ActiveCallNumber) &&
+                    !string.Equals(ActiveCallNumber, "Unknown", StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                // Update existing call overlay in-place instead of spawning a second popup
+                ActiveCallNumber = string.Equals(rawNumber, "Unknown", StringComparison.OrdinalIgnoreCase) ? "" : rawNumber;
+                ActiveCallContactName = displayName;
+                CallStatusText = "Połączenie przychodzące...";
                 IsIncomingCall = true;
+                IsInCall = true;
+
+                // Avoid duplicate desktop notification when same caller arrives twice
+                string notifyKey = $"{displayName}|{rawNumber}";
+                bool shouldNotify = !alreadyRinging ||
+                                    (!string.Equals(rawNumber, "Unknown", StringComparison.OrdinalIgnoreCase) &&
+                                     !string.Equals(_lastNotifiedIncomingCaller, notifyKey, StringComparison.OrdinalIgnoreCase));
+
+                if (shouldNotify)
+                {
+                    _lastNotifiedIncomingCaller = notifyKey;
+                    string notifBody = string.IsNullOrEmpty(ActiveCallNumber) || string.Equals(displayName, ActiveCallNumber, StringComparison.OrdinalIgnoreCase)
+                        ? displayName
+                        : $"{displayName} ({ActiveCallNumber})";
+
+                    _notificationPlugin.ShowNotification(
+                        title: "Połączenie przychodzące",
+                        message: notifBody,
+                        icon: "call-start",
+                        urgency: "critical"
+                    );
+                }
+            });
+        }
+
+        private void HandleCallActive(string number)
+        {
+            Console.WriteLine($"[SSE CALL] call_active: '{number}'");
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                bool hasCallerInfo = !string.IsNullOrWhiteSpace(number) &&
+                                     !string.Equals(number.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase);
+
+                if (hasCallerInfo)
+                {
+                    string clean = number.Trim();
+                    ActiveCallNumber = clean;
+                    ActiveCallContactName = ResolveContactName(clean, null);
+                }
+
+                CallStatusText = "Trwające połączenie";
+                IsIncomingCall = false;
                 IsInCall = true;
             });
         }
 
         private void HandleCallEnded()
         {
-            Console.WriteLine("[TEST] Call ended event received.");
-            
+            Console.WriteLine("[SSE CALL] call_ended received.");
+
             Dispatcher.UIThread.Post(() =>
             {
                 IsInCall = false;
                 IsIncomingCall = false;
+                CallStatusText = string.Empty;
+                IsBluetoothAudioEnabled = false;
+                BluetoothAudioStatus = string.Empty;
+                _lastNotifiedIncomingCaller = null;
             });
         }
 
         private void HandleIncomingSms(string sender, string message)
         {
+            string displaySender = ResolveContactName(sender, null);
+
             _notificationPlugin.ShowNotification(
-                title: $"Wiadomość SMS od: {sender}",
+                title: $"Wiadomość SMS od: {displaySender}",
                 message: message,
                 icon: "mail-unread",
                 urgency: "normal"
@@ -406,8 +594,16 @@ namespace phonetolinux.ViewModels
             {
                 if (IsSenderActiveChat(sender))
                 {
-                    MessagesList.Add(new ChatMessageItem { Text = message, IsOutgoing = false });
+                    // Refresh full active chat from /messages and immediately show incoming message if not yet present
+                    if (MessagesList.Count == 0 ||
+                        MessagesList[^1].IsOutgoing ||
+                        !string.Equals(MessagesList[^1].Text, message, StringComparison.Ordinal))
+                    {
+                        MessagesList.Add(new ChatMessageItem { Text = message, IsOutgoing = false });
+                    }
+                    _ = PollActiveChatMessagesAsync();
                 }
+
                 _ = LoadConversationsAsync();
             });
         }
@@ -416,26 +612,62 @@ namespace phonetolinux.ViewModels
         {
             if (string.IsNullOrWhiteSpace(sender)) return false;
 
-            string cleanSender = GetLast9Digits(sender);
-            string cleanPhone = GetLast9Digits(PhoneNumber);
-            if (!string.IsNullOrEmpty(cleanPhone) && cleanPhone == cleanSender) return true;
+            string trimmedSender = sender.Trim();
+            string cleanSenderDigits = GetLast9Digits(trimmedSender);
+            bool senderHasDigits = !trimmedSender.Any(char.IsLetter) && cleanSenderDigits.Length >= 4;
 
-            if (SelectedConversation != null)
+            // 1. Direct exact or normalized phone number match with active PhoneNumber
+            if (!string.IsNullOrWhiteSpace(PhoneNumber))
             {
-                string cleanConvPhone = GetLast9Digits(SelectedConversation.PhoneNumber);
-                if (!string.IsNullOrEmpty(cleanConvPhone) && cleanConvPhone == cleanSender) return true;
-                if (!string.IsNullOrEmpty(SelectedConversation.ContactName) && string.Equals(SelectedConversation.ContactName.Trim(), sender.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
+                if (string.Equals(PhoneNumber.Trim(), trimmedSender, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                if (senderHasDigits && GetLast9Digits(PhoneNumber) == cleanSenderDigits)
+                    return true;
             }
 
-            if (!string.IsNullOrEmpty(ContactName) && string.Equals(ContactName.Trim(), sender.Trim(), StringComparison.OrdinalIgnoreCase)) return true;
-
-            foreach (var contact in ContactsList)
+            // 2. Match against SelectedConversation (number or contact name)
+            if (SelectedConversation != null)
             {
-                if (string.Equals(contact.Name?.Trim(), ContactName?.Trim(), StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrWhiteSpace(SelectedConversation.PhoneNumber))
                 {
-                    string cleanContactPhone = GetLast9Digits(contact.PhoneNumber);
-                    if (!string.IsNullOrEmpty(cleanContactPhone) && cleanContactPhone == cleanSender) return true;
+                    if (string.Equals(SelectedConversation.PhoneNumber.Trim(), trimmedSender, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                    if (senderHasDigits && GetLast9Digits(SelectedConversation.PhoneNumber) == cleanSenderDigits)
+                        return true;
                 }
+
+                if (!string.IsNullOrWhiteSpace(SelectedConversation.ContactName) &&
+                    string.Equals(SelectedConversation.ContactName.Trim(), trimmedSender, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            // 3. Direct match with active ContactName (when Android sends resolved contact name in "sender")
+            if (!string.IsNullOrWhiteSpace(ContactName) &&
+                string.Equals(ContactName.Trim(), trimmedSender, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // 4. Cross-match via full contact list (handles multi-number contacts and name<->number mapping)
+            string activePhoneDigits = GetLast9Digits(PhoneNumber);
+            foreach (var contact in _allContacts)
+            {
+                bool contactMatchesActive =
+                    (!string.IsNullOrWhiteSpace(ContactName) &&
+                     string.Equals(contact.Name?.Trim(), ContactName.Trim(), StringComparison.OrdinalIgnoreCase)) ||
+                    (!string.IsNullOrEmpty(activePhoneDigits) &&
+                     contact.PhoneNumbers.Any(n => GetLast9Digits(n) == activePhoneDigits));
+
+                if (!contactMatchesActive) continue;
+
+                if (string.Equals(contact.Name?.Trim(), trimmedSender, StringComparison.OrdinalIgnoreCase))
+                    return true;
+
+                if (senderHasDigits && contact.PhoneNumbers.Any(n => GetLast9Digits(n) == cleanSenderDigits))
+                    return true;
             }
 
             return false;
@@ -447,7 +679,7 @@ namespace phonetolinux.ViewModels
             {
                 while (true)
                 {
-                    await Task.Delay(2000);
+                    await Task.Delay(2500);
                     try
                     {
                         if (IsPaired && SelectedTabIndex == 2 && !string.IsNullOrEmpty(PhoneNumber) && PhoneNumber != "Select contact")
@@ -464,48 +696,28 @@ namespace phonetolinux.ViewModels
         {
             if (string.IsNullOrWhiteSpace(PhoneNumber)) return;
 
-            List<string> candidates = new List<string> { PhoneNumber.Trim() };
-            string last9 = GetLast9Digits(PhoneNumber);
-            if (!string.IsNullOrEmpty(last9) && !candidates.Contains(last9)) candidates.Add(last9);
-            string withPlus48 = "+48" + last9;
-            if (!candidates.Contains(withPlus48)) candidates.Add(withPlus48);
-
-            foreach (var target in candidates.Distinct())
+            var candidates = BuildAddressCandidates(PhoneNumber);
+            foreach (var target in candidates)
             {
                 try
                 {
                     string url = $"{PhoneConfig.GetBaseUrl()}/messages?address={Uri.EscapeDataString(target)}";
-                    HttpResponseMessage response = await SharedHttpClient.GetAsync(url);
+                    using HttpResponseMessage response = await SharedHttpClient.GetAsync(url);
                     if (response.IsSuccessStatusCode)
                     {
                         string json = await response.Content.ReadAsStringAsync();
-                        List<ChatMessageItem>? fetchedMessages = null;
-                        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-
-                        using (JsonDocument doc = JsonDocument.Parse(json))
-                        {
-                            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                            {
-                                fetchedMessages = JsonSerializer.Deserialize<List<ChatMessageItem>>(json, options);
-                            }
-                            else if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                            {
-                                if (doc.RootElement.TryGetProperty("messages", out var msgs) && msgs.ValueKind == JsonValueKind.Array)
-                                {
-                                    fetchedMessages = JsonSerializer.Deserialize<List<ChatMessageItem>>(msgs.GetRawText(), options);
-                                }
-                                else if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-                                {
-                                    fetchedMessages = JsonSerializer.Deserialize<List<ChatMessageItem>>(data.GetRawText(), options);
-                                }
-                            }
-                        }
+                        var fetchedMessages = ParseMessagesJson(json);
 
                         if (fetchedMessages != null)
                         {
                             await Dispatcher.UIThread.InvokeAsync(() =>
                             {
-                                if (fetchedMessages.Count != MessagesList.Count)
+                                bool needsUpdate = fetchedMessages.Count != MessagesList.Count ||
+                                                   (fetchedMessages.Count > 0 && MessagesList.Count > 0 &&
+                                                    (fetchedMessages[^1].Text != MessagesList[^1].Text ||
+                                                     fetchedMessages[^1].IsOutgoing != MessagesList[^1].IsOutgoing));
+
+                                if (needsUpdate)
                                 {
                                     MessagesList.Clear();
                                     foreach (var msg in fetchedMessages) MessagesList.Add(msg);
@@ -519,6 +731,59 @@ namespace phonetolinux.ViewModels
             }
         }
 
+        private static List<string> BuildAddressCandidates(string addressInput)
+        {
+            var candidates = new List<string> { addressInput.Trim() };
+            if (addressInput.Any(char.IsLetter))
+            {
+                candidates.Add(addressInput.Trim().ToLowerInvariant());
+                candidates.Add(addressInput.Trim().ToUpperInvariant());
+            }
+            else
+            {
+                string cleanNoSpaces = new string(addressInput.Where(c => !char.IsWhiteSpace(c) && c != '-' && c != '(' && c != ')').ToArray());
+                if (!string.IsNullOrEmpty(cleanNoSpaces) && !candidates.Contains(cleanNoSpaces))
+                    candidates.Add(cleanNoSpaces);
+
+                string last9 = GetLast9Digits(addressInput);
+                if (!string.IsNullOrEmpty(last9) && !candidates.Contains(last9))
+                    candidates.Add(last9);
+
+                if (last9.Length == 9)
+                {
+                    string withPlus48 = "+48" + last9;
+                    if (!candidates.Contains(withPlus48)) candidates.Add(withPlus48);
+                }
+            }
+
+            return candidates.Distinct().ToList();
+        }
+
+        private static List<ChatMessageItem>? ParseMessagesJson(string json)
+        {
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            using JsonDocument doc = JsonDocument.Parse(json);
+
+            if (doc.RootElement.ValueKind == JsonValueKind.Array)
+            {
+                return JsonSerializer.Deserialize<List<ChatMessageItem>>(json, options);
+            }
+
+            if (doc.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                if (doc.RootElement.TryGetProperty("messages", out var msgs) && msgs.ValueKind == JsonValueKind.Array)
+                {
+                    return JsonSerializer.Deserialize<List<ChatMessageItem>>(msgs.GetRawText(), options);
+                }
+                if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                {
+                    return JsonSerializer.Deserialize<List<ChatMessageItem>>(data.GetRawText(), options);
+                }
+            }
+
+            return null;
+        }
+
         // --------------------------
 
         [RelayCommand]
@@ -529,6 +794,7 @@ namespace phonetolinux.ViewModels
                 SelectedTabIndex = index;
                 if (index == 1) _ = LoadContactsAsync();
                 else if (index == 2) _ = LoadConversationsAsync();
+                else if (index == 4 && StorageViewModel.Files.Count == 0) _ = StorageViewModel.LoadFilesAsync(StorageViewModel.CurrentPath);
             }
         }
 
@@ -536,20 +802,36 @@ namespace phonetolinux.ViewModels
         {
             try
             {
-                var fetchedContacts = await _contactsPlugin.GetContactsAsync();
-                if (fetchedContacts != null && fetchedContacts.Count > 0)
+                var result = await _contactsPlugin.GetContactsWithStatusAsync();
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    _allContacts.Clear();
-                    foreach (var contact in fetchedContacts)
+                    if (result.PermissionDenied || !string.IsNullOrWhiteSpace(result.ErrorMessage))
                     {
-                        if (!string.IsNullOrEmpty(contact.Name) && !_allContacts.Any(x => x.Name == contact.Name))
+                        ContactsStatusMessage = result.ErrorMessage ?? "Nie udało się pobrać kontaktów.";
+                        if (result.PermissionDenied)
                         {
-                            _allContacts.Add(contact);
+                            AppStatusBanner = ContactsStatusMessage;
                         }
                     }
-                    FilterContacts();
-                    return;
-                }
+                    else
+                    {
+                        ContactsStatusMessage = string.Empty;
+                    }
+
+                    if (result.Contacts.Count > 0)
+                    {
+                        _allContacts.Clear();
+                        foreach (var contact in result.Contacts)
+                        {
+                            if (!string.IsNullOrEmpty(contact.Name) && !_allContacts.Any(x => x.Name == contact.Name))
+                            {
+                                _allContacts.Add(contact);
+                            }
+                        }
+                        FilterContacts();
+                    }
+                });
             }
             catch (Exception ex)
             {
@@ -566,7 +848,8 @@ namespace phonetolinux.ViewModels
                 ? _allContacts
                 : _allContacts.Where(c =>
                     (!string.IsNullOrEmpty(c.Name) && c.Name.ToLower().Contains(query)) ||
-                    (!string.IsNullOrEmpty(c.PhoneNumber) && c.PhoneNumber.ToLower().Contains(query))).ToList();
+                    (!string.IsNullOrEmpty(c.PhoneNumber) && c.PhoneNumber.ToLower().Contains(query)) ||
+                    c.PhoneNumbers.Any(n => n.ToLower().Contains(query))).ToList();
 
             ContactsList.Clear();
             foreach (var c in filtered)
@@ -575,9 +858,6 @@ namespace phonetolinux.ViewModels
             }
         }
 
-        /// <summary>
-        /// Filters the recent conversations list based on the user's search query.
-        /// </summary>
         public void FilterConversations()
         {
             var query = ConversationSearchQuery?.Trim().ToLower() ?? "";
@@ -626,35 +906,52 @@ namespace phonetolinux.ViewModels
         {
             try
             {
-                if (ContactsList.Count == 0) await LoadContactsAsync();
-
-                var fetchedThreads = await _conversationsPlugin.GetConversationsFromServerAsync();
-                if (fetchedThreads != null && fetchedThreads.Count > 0)
+                if (_allContacts.Count == 0 && string.IsNullOrEmpty(ContactsStatusMessage))
                 {
-                    var prevSelected = SelectedConversation;
-                    _allConversations.Clear();
-                    ChatConversationItem? toSelect = null;
-                    foreach (var thread in fetchedThreads)
-                    {
-                        string rawAddr = !string.IsNullOrWhiteSpace(thread.PhoneNumber) ? thread.PhoneNumber : thread.ContactName ?? "";
-                        string displayName = ResolveContactName(rawAddr, thread.ContactName);
-                        var item = new ChatConversationItem { ContactName = displayName, LastMessage = thread.lastMessage ?? "...", PhoneNumber = rawAddr };
-                        _allConversations.Add(item);
+                    await LoadContactsAsync();
+                }
 
-                        if (prevSelected != null && (item.PhoneNumber == prevSelected.PhoneNumber || item.ContactName == prevSelected.ContactName))
+                var (fetchedThreads, errorMsg) = await _conversationsPlugin.GetConversationsWithStatusAsync();
+
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (!string.IsNullOrWhiteSpace(errorMsg) && fetchedThreads.Count == 0)
+                    {
+                        AppStatusBanner = errorMsg;
+                        return;
+                    }
+
+                    if (fetchedThreads.Count > 0)
+                    {
+                        var prevSelected = SelectedConversation;
+                        _allConversations.Clear();
+                        ChatConversationItem? toSelect = null;
+                        foreach (var thread in fetchedThreads)
                         {
-                            toSelect = item;
+                            string rawAddr = !string.IsNullOrWhiteSpace(thread.PhoneNumber) ? thread.PhoneNumber : thread.ContactName ?? "";
+                            string displayName = ResolveContactName(rawAddr, thread.ContactName);
+                            var item = new ChatConversationItem
+                            {
+                                ContactName = displayName,
+                                LastMessage = thread.lastMessage ?? "...",
+                                PhoneNumber = rawAddr
+                            };
+                            _allConversations.Add(item);
+
+                            if (prevSelected != null && (item.PhoneNumber == prevSelected.PhoneNumber || item.ContactName == prevSelected.ContactName))
+                            {
+                                toSelect = item;
+                            }
+                        }
+
+                        FilterConversations();
+
+                        if (toSelect != null && RecentConversations.Contains(toSelect))
+                        {
+                            SelectedConversation = toSelect;
                         }
                     }
-
-                    FilterConversations();
-
-                    if (toSelect != null && RecentConversations.Contains(toSelect))
-                    {
-                        SelectedConversation = toSelect;
-                    }
-                    return;
-                }
+                });
             }
             catch (Exception ex)
             {
@@ -664,18 +961,34 @@ namespace phonetolinux.ViewModels
 
         private string ResolveContactName(string rawPhoneNumber, string? serverContactName)
         {
-            if (!string.IsNullOrWhiteSpace(serverContactName) && serverContactName != rawPhoneNumber && !serverContactName.StartsWith("+")) return serverContactName;
+            if (!string.IsNullOrWhiteSpace(serverContactName) &&
+                serverContactName != rawPhoneNumber &&
+                !serverContactName.StartsWith("+") &&
+                !string.Equals(serverContactName, "Unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                return serverContactName;
+            }
+
             if (string.IsNullOrWhiteSpace(rawPhoneNumber)) return "Nieznany kontakt";
             if (rawPhoneNumber.Any(char.IsLetter)) return rawPhoneNumber;
 
             string cleanTarget = GetLast9Digits(rawPhoneNumber);
             if (string.IsNullOrEmpty(cleanTarget)) return rawPhoneNumber;
 
-            foreach (var contact in ContactsList)
+            foreach (var contact in _allContacts)
             {
-                if (string.IsNullOrWhiteSpace(contact.PhoneNumber)) continue;
-                string cleanContactNum = GetLast9Digits(contact.PhoneNumber);
-                if (cleanTarget == cleanContactNum && !string.IsNullOrWhiteSpace(contact.Name)) return contact.Name;
+                if (string.IsNullOrWhiteSpace(contact.Name)) continue;
+
+                if (!string.IsNullOrWhiteSpace(contact.PhoneNumber) &&
+                    GetLast9Digits(contact.PhoneNumber) == cleanTarget)
+                {
+                    return contact.Name;
+                }
+
+                if (contact.PhoneNumbers.Any(n => GetLast9Digits(n) == cleanTarget))
+                {
+                    return contact.Name;
+                }
             }
             return rawPhoneNumber;
         }
@@ -714,13 +1027,25 @@ namespace phonetolinux.ViewModels
         [RelayCommand]
         public async Task CallSpecificNumber(string phoneNumber)
         {
-            if (!string.IsNullOrEmpty(phoneNumber))
+            if (string.IsNullOrWhiteSpace(phoneNumber)) return;
+
+            string cleanNumber = phoneNumber.Trim();
+            string resolvedName = ResolveContactName(cleanNumber, null);
+
+            ActiveCallNumber = cleanNumber;
+            ActiveCallContactName = resolvedName;
+            CallStatusText = "Łączenie...";
+            IsBluetoothAudioEnabled = false;
+            BluetoothAudioStatus = string.Empty;
+            IsInCall = true;
+            IsIncomingCall = false;
+
+            var result = await _phoneCallPlugin.StartCallWithStatusAsync(cleanNumber);
+            if (!result.Success)
             {
-                PhoneNumber = phoneNumber;
-                ContactName = ResolveContactName(phoneNumber, null);
-                IsInCall = true;
-                IsIncomingCall = false;
-                await _phoneCallPlugin.StartCallAsync(phoneNumber);
+                IsInCall = false;
+                CallStatusText = string.Empty;
+                AppStatusBanner = result.ErrorMessage ?? "Nie udało się wykonać połączenia.";
             }
         }
 
@@ -731,14 +1056,18 @@ namespace phonetolinux.ViewModels
             string targetNumber = string.IsNullOrEmpty(PhoneNumber) && ActiveChat != null ? ActiveChat.PhoneNumber : PhoneNumber;
             if (string.IsNullOrEmpty(targetNumber)) return;
 
-            // Process emoji shortcodes through Android Emoji Asset-Based Engine plugin
             string textToSend = _emojiPlugin.Execute(CurrentMessageText);
-            bool success = await _smsPlugin.SendSmsAsync(targetNumber, textToSend);
+            var result = await _smsPlugin.SendSmsWithStatusAsync(targetNumber, textToSend);
 
-            if (success)
+            if (result.Success)
             {
                 MessagesList.Add(new ChatMessageItem { Text = textToSend, IsOutgoing = true });
                 CurrentMessageText = "";
+                AppStatusBanner = string.Empty;
+            }
+            else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                AppStatusBanner = result.ErrorMessage;
             }
         }
 
@@ -757,7 +1086,7 @@ namespace phonetolinux.ViewModels
                 PhoneNumber = targetAddress;
 
                 if (ActiveChat != null) ActiveChat.PhoneNumber = PhoneNumber;
-                
+
                 await LoadMessagesForNumberAsync(targetAddress);
             }
         }
@@ -769,8 +1098,8 @@ namespace phonetolinux.ViewModels
             string targetAddress = !string.IsNullOrWhiteSpace(conversation.PhoneNumber) ? conversation.PhoneNumber : conversation.ContactName;
             if (string.IsNullOrWhiteSpace(targetAddress)) return;
 
-            bool success = await _conversationsPlugin.DeleteConversationAsync(targetAddress);
-            if (success)
+            var result = await _conversationsPlugin.DeleteConversationWithStatusAsync(targetAddress);
+            if (result.Success)
             {
                 _allConversations.Remove(conversation);
                 RecentConversations.Remove(conversation);
@@ -781,95 +1110,52 @@ namespace phonetolinux.ViewModels
                     ContactName = "";
                     SelectedConversation = null;
                 }
+                AppStatusBanner = string.Empty;
+            }
+            else
+            {
+                // Do NOT remove from UI when Android blocks deletion (HTTP 500 / ROLE_SMS)
+                AppStatusBanner = result.ErrorMessage ?? "Nie udało się usunąć rozmowy SMS.";
             }
         }
 
         public IRelayCommand DeleteChatCommand => DeleteConversationCommand;
 
-        /// <summary>
-        /// Highly resilient JSON message parser with exhaustive error logging.
-        /// </summary>
         private async Task LoadMessagesForNumberAsync(string addressInput)
         {
             if (string.IsNullOrWhiteSpace(addressInput)) return;
 
-            List<string> candidates = new List<string> { addressInput.Trim() };
-            if (addressInput.Any(char.IsLetter))
-            {
-                candidates.Add(addressInput.ToLowerInvariant());
-                candidates.Add(addressInput.ToUpperInvariant());
-            }
-            else
-            {
-                string cleanNoSpaces = new string(addressInput.Where(c => !char.IsWhiteSpace(c) && c != '-' && c != '(' && c != ')').ToArray());
-                if (!candidates.Contains(cleanNoSpaces)) candidates.Add(cleanNoSpaces);
-
-                string last9 = GetLast9Digits(addressInput);
-                if (!string.IsNullOrEmpty(last9) && !candidates.Contains(last9)) candidates.Add(last9);
-
-                string withPlus48 = "+48" + last9;
-                if (!candidates.Contains(withPlus48)) candidates.Add(withPlus48);
-            }
-
-            foreach (var target in candidates.Distinct())
+            var candidates = BuildAddressCandidates(addressInput);
+            foreach (var target in candidates)
             {
                 try
                 {
                     string url = $"{PhoneConfig.GetBaseUrl()}/messages?address={Uri.EscapeDataString(target)}";
-                    Console.WriteLine($"\n[MESSAGES DEBUG] Requesting URL: {url}");
-                    
-                    HttpResponseMessage response = await SharedHttpClient.GetAsync(url);
-                    
+                    using HttpResponseMessage response = await SharedHttpClient.GetAsync(url);
+
                     if (response.IsSuccessStatusCode)
                     {
                         string json = await response.Content.ReadAsStringAsync();
-                        Console.WriteLine($"[MESSAGES DEBUG] RAW JSON RESPONSE from Android: {json}");
-
-                        List<ChatMessageItem>? fetchedMessages = null;
-                        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-
-                        using (JsonDocument doc = JsonDocument.Parse(json))
-                        {
-                            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                            {
-                                fetchedMessages = JsonSerializer.Deserialize<List<ChatMessageItem>>(json, options);
-                            }
-                            else if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                            {
-                                if (doc.RootElement.TryGetProperty("messages", out var msgs) && msgs.ValueKind == JsonValueKind.Array)
-                                {
-                                    fetchedMessages = JsonSerializer.Deserialize<List<ChatMessageItem>>(msgs.GetRawText(), options);
-                                }
-                                else if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-                                {
-                                    fetchedMessages = JsonSerializer.Deserialize<List<ChatMessageItem>>(data.GetRawText(), options);
-                                }
-                            }
-                        }
+                        var fetchedMessages = ParseMessagesJson(json);
 
                         if (fetchedMessages != null && fetchedMessages.Count > 0)
                         {
                             MessagesList.Clear();
                             foreach (var msg in fetchedMessages) MessagesList.Add(msg);
-                            Console.WriteLine($"[MESSAGES DEBUG] SUCCESS - Displaying {fetchedMessages.Count} messages in UI.\n");
                             return;
-                        }
-                        else
-                        {
-                            Console.WriteLine("[MESSAGES DEBUG] JSON was parsed successfully, but the message array was empty []");
                         }
                     }
                     else
                     {
-                        Console.WriteLine($"[MESSAGES DEBUG] Server returned HTTP {(int)response.StatusCode} {response.ReasonPhrase}");
+                        Console.WriteLine($"[MESSAGES DEBUG] Server returned HTTP {(int)response.StatusCode}");
                     }
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"[MESSAGES ERROR] Critical failure parsing messages: {ex.Message}");
+                    Console.WriteLine($"[MESSAGES ERROR] Failed fetching messages: {ex.Message}");
                 }
             }
-            
+
             MessagesList.Clear();
         }
 
@@ -878,32 +1164,32 @@ namespace phonetolinux.ViewModels
         {
             IsPaired = true;
             SelectedTabIndex = 2;
-            
-            // Read the IP directly from the secured pairing file right after pairing
+            AppStatusBanner = string.Empty;
+
             string pairedFilePath = Path.Combine(_storageDirectory, "paired_device.dat");
             if (File.Exists(pairedFilePath))
             {
                 try
                 {
                     string decryptedPayload = _storageService.ReadAndDecrypt(pairedFilePath);
-                    using var jsonDoc = JsonDocument.Parse(decryptedPayload);
-                    
-                    if (jsonDoc.RootElement.TryGetProperty("phoneIp", out var ipProp))
+                    var deviceInfo = DeviceInfoService.ParseDeviceInfoJson(decryptedPayload);
+                    ApplyDeviceInfo(deviceInfo);
+
+                    string? savedIp = deviceInfo?.PhoneIp;
+                    if (!string.IsNullOrEmpty(savedIp))
                     {
-                        string? savedIp = ipProp.GetString();
-                        if (!string.IsNullOrEmpty(savedIp))
-                        {
-                            ConnectedDeviceIp = savedIp;
-                            _phoneSsePlugin.Initialize(savedIp, 5000);
-                        }
+                        ConnectedDeviceIp = savedIp;
+                        PhoneConfig.SaveIp(savedIp);
+                        _phoneSsePlugin.Initialize(savedIp, 5000);
                     }
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine($"[PAIRING ERROR] Could not read IP for SSE initialization: {ex.Message}");
+                    Console.WriteLine($"[PAIRING ERROR] Could not read paired device info: {ex.Message}");
                 }
             }
 
+            _ = RefreshDeviceInfoAsync();
             _ = LoadConversationsAsync();
         }
 
@@ -913,8 +1199,14 @@ namespace phonetolinux.ViewModels
             string pFile = Path.Combine(_storageDirectory, "paired_device.dat");
             if (File.Exists(pFile)) File.Delete(pFile);
             IsPaired = false;
+            IsFairphone5 = false;
+            ConnectedDeviceName = "Telefon Android";
+            ConnectedDeviceSubtitle = string.Empty;
+            ConnectedDeviceBatteryText = string.Empty;
             SelectedTabIndex = 3;
-            _phoneSsePlugin.Shutdown(); // Stop listening when unpaired
+            _phoneSsePlugin.Shutdown();
+            _pairingListener = new PairingListenerService(this);
+            _pairingListener.StartListening(5000);
             Pairing.GeneratePairingPinCode();
         }
 
@@ -924,46 +1216,83 @@ namespace phonetolinux.ViewModels
         [RelayCommand]
         public void Backspace()
         {
-            if (!string.IsNullOrEmpty(DialerPhoneNumber)) DialerPhoneNumber = DialerPhoneNumber.Substring(0, DialerPhoneNumber.Length - 1);
+            if (!string.IsNullOrEmpty(DialerPhoneNumber))
+                DialerPhoneNumber = DialerPhoneNumber.Substring(0, DialerPhoneNumber.Length - 1);
         }
 
         [RelayCommand]
         public async Task Call()
         {
-            if (!string.IsNullOrEmpty(DialerPhoneNumber))
+            if (!string.IsNullOrWhiteSpace(DialerPhoneNumber))
             {
-                string numberToCall = DialerPhoneNumber;
-                IsInCall = true;
-                IsIncomingCall = false;
-                PhoneNumber = numberToCall;
-                ContactName = ResolveContactName(numberToCall, null);
-                await _phoneCallPlugin.StartCallAsync(numberToCall);
+                await CallSpecificNumber(DialerPhoneNumber);
             }
         }
 
         [RelayCommand]
         public async Task EndCall()
         {
+            bool wasIncoming = IsIncomingCall;
+
             IsInCall = false;
             IsIncomingCall = false;
-            
-            // Depending on the state, we can either end an active call or reject an incoming one
-            if (IsIncomingCall)
+            CallStatusText = string.Empty;
+            IsBluetoothAudioEnabled = false;
+            BluetoothAudioStatus = string.Empty;
+            _lastNotifiedIncomingCaller = null;
+
+            var result = await _phoneCallPlugin.EndCallWithStatusAsync(isReject: wasIncoming);
+            if (!result.Success && !string.IsNullOrWhiteSpace(result.ErrorMessage))
             {
-                await _phoneSsePlugin.RejectCallAsync();
-            }
-            else
-            {
-                await _phoneCallPlugin.EndCallAsync();
+                AppStatusBanner = result.ErrorMessage;
             }
         }
 
         [RelayCommand]
         public async Task AnswerCall()
         {
-            IsIncomingCall = false;
-            // Use the SSE plugin to send the answer command to Android
-            await _phoneSsePlugin.AnswerCallAsync(); 
+            var result = await _phoneCallPlugin.AnswerCallWithStatusAsync();
+            if (result.Success)
+            {
+                IsIncomingCall = false;
+                CallStatusText = "Trwające połączenie";
+            }
+            else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+            {
+                AppStatusBanner = result.ErrorMessage;
+            }
+        }
+
+        [RelayCommand]
+        public async Task ToggleBluetoothAudio()
+        {
+            if (IsBluetoothAudioBusy) return;
+
+            bool targetState = !IsBluetoothAudioEnabled;
+            IsBluetoothAudioBusy = true;
+            BluetoothAudioStatus = targetState
+                ? "Przełączanie audio na Bluetooth..."
+                : "Wyłączanie audio Bluetooth...";
+
+            try
+            {
+                var result = await _bluetoothAudioService.SetBluetoothAudioAsync(targetState);
+                if (result.Success)
+                {
+                    IsBluetoothAudioEnabled = targetState;
+                    BluetoothAudioStatus = result.Message;
+                }
+                else
+                {
+                    // Revert toggle on 403/404/500/timeout and show clear hint
+                    IsBluetoothAudioEnabled = false;
+                    BluetoothAudioStatus = result.Message;
+                }
+            }
+            finally
+            {
+                IsBluetoothAudioBusy = false;
+            }
         }
     }
 }

@@ -1,0 +1,80 @@
+name: phonetolinuxdesktop
+base: core24
+version: '1.1.0'
+summary: Desktop client for PhoneToLinux Android integration
+description: |
+  PhoneToLinux Desktop is a modern Avalonia UI and .NET 10 application for Linux
+  that integrates your Android smartphone (including Android 17 / LineageOS 24.0
+  and Fairphone 5) directly into your desktop environment.
+
+  Features:
+  - Voice calls with real-time SSE state sync and Bluetooth HFP / LE Audio routing
+  - Real-time SMS messaging with conversation synchronization and emoji support
+  - Contact address book synchronization with multi-number dropdown selection
+  - WebDAV remote storage browser (PROPFIND, GET, PUT, MKCOL, DELETE, HEAD)
+  - Secure 6-digit PIN pairing, AES-256 session storage, and UDP 8889 auto-discovery
+  - Native Linux desktop notifications
+
+grade: stable
+confinement: strict
+license: GPL-3.0-only
+
+platforms:
+  amd64:
+  arm64:
+
+apps:
+  phonetolinuxdesktop:
+    command: bin/phonetolinux-launch
+    desktop: meta/gui/phonetolinuxdesktop.desktop
+    extensions: [gnome]
+    plugs:
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+      - network
+      - network-bind
+      - home
+      - bluez
+      - audio-playback
+      - gsettings
+
+parts:
+  phonetolinux:
+    plugin: nil
+    source: .
+    build-packages:
+      - dotnet-sdk-10.0
+    stage-packages:
+      - libnotify-bin
+      - libice6
+      - libsm6
+      - libx11-6
+      - libfontconfig1
+      - libfreetype6
+      - libgl1
+      - libicu74
+    override-build: |
+      case "$CRAFT_ARCH_BUILD_FOR" in
+        amd64) DOTNET_RID="linux-x64" ;;
+        arm64) DOTNET_RID="linux-arm64" ;;
+        *) DOTNET_RID="linux-$CRAFT_ARCH_BUILD_FOR" ;;
+      esac
+
+      dotnet restore -r "$DOTNET_RID"
+      dotnet publish -c Release -r "$DOTNET_RID" --self-contained true --no-restore -o "$CRAFT_PART_INSTALL/app"
+
+      # Remove unused non-matching native runtimes
+      if [ -d "$CRAFT_PART_INSTALL/app/runtimes" ]; then
+        for d in "$CRAFT_PART_INSTALL/app/runtimes"/*; do
+          if [ -d "$d" ] && [ "$(basename "$d")" != "$DOTNET_RID" ]; then
+            rm -rf "$d"
+          fi
+        done
+      fi
+
+      install -Dm755 snap/local/phonetolinux-launch "$CRAFT_PART_INSTALL/bin/phonetolinux-launch"
+      install -Dm644 snap/gui/phonetolinuxdesktop.desktop "$CRAFT_PART_INSTALL/meta/gui/phonetolinuxdesktop.desktop"
+      install -Dm644 Assets/icon.png "$CRAFT_PART_INSTALL/meta/gui/phonetolinuxdesktop.png"

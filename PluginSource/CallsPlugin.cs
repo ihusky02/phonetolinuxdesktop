@@ -2,7 +2,6 @@ using System;
 using System.Net.Http;
 using System.Threading.Tasks;
 using PhoneToLinux.Core;
-using PhoneToLinux.Plugins;
 
 namespace phonetolinux.Services
 {
@@ -12,7 +11,7 @@ namespace phonetolinux.Services
 
         public CallsPlugin(HttpClient? httpClient = null)
         {
-            _httpClient = httpClient ?? new HttpClient();
+            _httpClient = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
         }
 
         public string Endpoint => "/call";
@@ -24,43 +23,50 @@ namespace phonetolinux.Services
 
         public async Task<bool> MakeCallAsync(string phoneNumber)
         {
-            if (string.IsNullOrWhiteSpace(phoneNumber) || string.IsNullOrEmpty(PhoneConfig.PhoneIp))
+            if (string.IsNullOrWhiteSpace(phoneNumber) || string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
                 return false;
 
             try
             {
                 string encodedNumber = Uri.EscapeDataString(phoneNumber.Trim());
-                string url = $"{PhoneConfig.GetBaseUrl()}/call?number={encodedNumber}&action=dial";
+                string url = $"{PhoneConfig.GetBaseUrl()}/call?number={encodedNumber}";
 
-                HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, url);
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
+                using var response = await _httpClient.GetAsync(url);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string body = await response.Content.ReadAsStringAsync();
+                    Console.WriteLine($"[CALLS ERROR] HTTP {(int)response.StatusCode}: {NetworkErrorHelper.TryExtractJsonError(body) ?? body}");
+                }
 
                 return response.IsSuccessStatusCode;
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[CALLS ERROR] Failed to initiate call: {ex.Message}");
+                Console.WriteLine($"[CALLS ERROR] {NetworkErrorHelper.FormatConnectionError("Failed to initiate call", ex)}");
                 return false;
             }
         }
 
         public async Task<bool> EndCallAsync()
         {
-            if (string.IsNullOrEmpty(PhoneConfig.PhoneIp))
+            if (string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
                 return false;
 
             try
             {
                 string url = $"{PhoneConfig.GetBaseUrl()}/call?action=end";
-
-                HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, url);
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
+                using var response = await _httpClient.GetAsync(url);
+                if (!response.IsSuccessStatusCode)
+                {
+                    string body = await response.Content.ReadAsStringAsync();
+                    Console.WriteLine($"[CALLS ERROR] HTTP {(int)response.StatusCode}: {NetworkErrorHelper.TryExtractJsonError(body) ?? body}");
+                }
 
                 return response.IsSuccessStatusCode;
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[CALLS ERROR] Failed to end call: {ex.Message}");
+                Console.WriteLine($"[CALLS ERROR] {NetworkErrorHelper.FormatConnectionError("Failed to end call", ex)}");
                 return false;
             }
         }

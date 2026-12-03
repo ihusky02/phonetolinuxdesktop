@@ -1,6 +1,6 @@
 # Dokumentacja Techniczna Projektu: PhoneToLinux Desktop
 
-**Wersja:** 1.0.9 
+**Wersja:** 1.1.0 
 **Platforma:** .NET 10.0 (`net10.0`) / Linux (x64)  
 **Środowisko graficzne:** Avalonia UI 11  
 **Plik projektu:** `phonetolinux.csproj`  
@@ -84,7 +84,7 @@ Aplikacja komunikuje się ze smartfonem w sieci lokalnej (Wi-Fi lub USB Tetherin
 | TCP 5000 (Telefon)| HTTP/SSE| REST API telefonu + Strumień Server-Sent Events         |
 | TCP 5000 (Desktop)| HTTP    | Serwer nasłuchujący żądania parowania z telefonu        |
 | TCP 5001 (Telefon)| WebDAV  | Obsługa przesyłania plików z i do pamięci urządzenia    |
-| UDP 5002 (Telefon)| UDP     | Podpisany pakiet autowykrywania IP telefonu             |
+| UDP 8889 (Telefon)| UDP     | Podpisany pakiet autowykrywania IP telefonu             |
 +-------------------+---------+---------------------------------------------------------+
 ```
 
@@ -103,4 +103,4 @@ W celu wyeliminowania konieczności ręcznego podawania IP przed przeglądaniem 
 - **Szyfrowanie AES-256-CBC**: Dane parowania i klucze sesyjne są szyfrowane na dysku kluczem derywowanym z PIN-u i adresów MAC (`DevicePairingService`).
 
 ---
-*Dokumentacja wygenerowana dla projektu PhoneToLinux Desktop (wersja 1.0.9).*
+*Dokumentacja wygenerowana dla projektu PhoneToLinux Desktop (wersja 1.1.0).*

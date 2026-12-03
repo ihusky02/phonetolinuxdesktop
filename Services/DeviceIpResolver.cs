@@ -1,32 +1,40 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
+using phonetolinux.Security;
 using PhoneToLinux.Security;
 
 namespace phonetolinux.Services;
 
 /// <summary>
 /// Service providing dynamic auto-detection and resolution of the phone's IP address on the local network.
+/// Supports saved IP + GET /ping fallback, signed UDP 8889 discovery, paired_device.dat, and subnet scan.
 /// </summary>
 public static class DeviceIpResolver
 {
     private static readonly byte[] MasterKey = SHA256.HashData(Encoding.UTF8.GetBytes("PhoneToLinux_MasterKey2026_Salt"));
+    private static readonly HttpClient PingHttpClient = new() { Timeout = TimeSpan.FromMilliseconds(1200) };
 
     /// <summary>
-    /// Attempts to automatically resolve the phone's IP address.
-    /// Checks cached config, paired device credentials, and scans local subnets for ports 5001 (WebDAV) or 5000 (API).
+    /// Attempts to automatically resolve the phone's IP address:
+    /// 1. Saved IP in PhoneConfig via GET /ping (port 5000) or TCP 5001/5000
+    /// 2. Paired device IP in paired_device.dat via GET /ping or TCP 5001/5000
+    /// 3. Authenticated UDP broadcast discovery on port 8889 (when pairingSecret exists)
+    /// 4. Local IPv4 subnet scan on ports 5001/5000
+    /// 5. Fallback to cached/paired IP
     /// </summary>
     public static async Task<string> ResolvePhoneIpAsync()
     {
-        // 1. Check cached IP in PhoneConfig
+        // 1. Check cached IP in PhoneConfig (GET /ping fallback first)
         string cachedIp = PhoneConfig.PhoneIp;
-        if (!string.IsNullOrWhiteSpace(cachedIp) && (await TestPortAsync(cachedIp, 5001, 300) || await TestPortAsync(cachedIp, 5000, 300)))
+        if (!string.IsNullOrWhiteSpace(cachedIp) && await IsPhoneReachableAsync(cachedIp, 400))
         {
             return cachedIp;
         }
@@ -35,14 +43,27 @@ public static class DeviceIpResolver
         string pairedIp = LoadPairedDeviceIp();
         if (!string.IsNullOrWhiteSpace(pairedIp) && pairedIp != cachedIp)
         {
-            if (await TestPortAsync(pairedIp, 5001, 400) || await TestPortAsync(pairedIp, 5000, 400))
+            if (await IsPhoneReachableAsync(pairedIp, 500))
             {
                 PhoneConfig.SaveIp(pairedIp);
                 return pairedIp;
             }
         }
 
-        // 3. Perform fast subnet auto-scan on port 5001 (WebDAV) and port 5000 (API)
+        // 3. Try authenticated UDP discovery on port 8889 if pairingSecret is configured
+        string secret = PhoneConfig.PairingSecret;
+        if (!string.IsNullOrWhiteSpace(secret))
+        {
+            var udpDiscovery = new AutochangeIP();
+            string? udpIp = await udpDiscovery.DiscoverPhoneIpAsync(secret, timeoutMs: 1500);
+            if (!string.IsNullOrWhiteSpace(udpIp) && await IsPhoneReachableAsync(udpIp, 500))
+            {
+                PhoneConfig.SaveIp(udpIp);
+                return udpIp;
+            }
+        }
+
+        // 4. Perform fast subnet auto-scan on port 5001 (WebDAV) and port 5000 (API)
         string scannedIp = await ScanSubnetForPhoneAsync();
         if (!string.IsNullOrWhiteSpace(scannedIp))
         {
@@ -50,7 +71,7 @@ public static class DeviceIpResolver
             return scannedIp;
         }
 
-        // Fallback to cached/paired IP if scan could not verify a live socket
+        // 5. Fallback to cached/paired IP even if unreachable right now
         if (!string.IsNullOrWhiteSpace(cachedIp)) return cachedIp;
         if (!string.IsNullOrWhiteSpace(pairedIp)) return pairedIp;
 
@@ -58,13 +79,42 @@ public static class DeviceIpResolver
     }
 
     /// <summary>
+    /// Verifies phone reachability via GET http://&lt;ip&gt;:5000/ping, with fallback to TCP 5001/5000 probe.
+    /// </summary>
+    public static async Task<bool> IsPhoneReachableAsync(string ip, int tcpTimeoutMs = 400)
+    {
+        if (await PingPhoneAsync(ip))
+            return true;
+
+        return await TestPortAsync(ip, 5001, tcpTimeoutMs) || await TestPortAsync(ip, 5000, tcpTimeoutMs);
+    }
+
+    /// <summary>
+    /// Calls GET http://&lt;ip&gt;:5000/ping to confirm the PhoneToLinux Android server is alive.
+    /// </summary>
+    public static async Task<bool> PingPhoneAsync(string ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return false;
+
+        try
+        {
+            using var response = await PingHttpClient.GetAsync($"http://{ip.Trim()}:{PhoneConfig.Port}/ping");
+            return response.IsSuccessStatusCode;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Reads and decrypts paired_device.dat to extract phoneIp if available.
     /// </summary>
-    private static string LoadPairedDeviceIp()
+    public static string LoadPairedDeviceIp()
     {
         try
         {
-            string storageDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "phonetolinux");
+            string storageDir = PhoneConfig.GetStorageDirectory();
             string targetPath = Path.Combine(storageDir, "paired_device.dat");
 
             if (File.Exists(targetPath))
@@ -85,9 +135,6 @@ public static class DeviceIpResolver
         return string.Empty;
     }
 
-    /// <summary>
-    /// Tests TCP connection to host on specified port with a timeout.
-    /// </summary>
     public static async Task<bool> TestPortAsync(string ip, int port, int timeoutMs = 300)
     {
         try
@@ -106,9 +153,6 @@ public static class DeviceIpResolver
         return false;
     }
 
-    /// <summary>
-    /// Scans local IPv4 network subnets (/24) concurrently for port 5001 (WebDAV) or 5000 (API).
-    /// </summary>
     private static async Task<string> ScanSubnetForPhoneAsync()
     {
         try
@@ -124,11 +168,10 @@ public static class DeviceIpResolver
                 if (parts.Length != 4) continue;
                 string prefix = $"{parts[0]}.{parts[1]}.{parts[2]}";
 
-                // Concurrently probe all IPs 1..254 in the local subnet
                 for (int i = 1; i <= 254; i++)
                 {
                     string targetIp = $"{prefix}.{i}";
-                    if (targetIp == localIp) continue; // skip localhost address
+                    if (targetIp == localIp) continue;
 
                     tasks.Add(Task.Run(async () =>
                     {
@@ -161,9 +204,6 @@ public static class DeviceIpResolver
         return string.Empty;
     }
 
-    /// <summary>
-    /// Gets active local IPv4 addresses of non-loopback network interfaces.
-    /// </summary>
     private static List<string> GetLocalIpv4Addresses()
     {
         var list = new List<string>();

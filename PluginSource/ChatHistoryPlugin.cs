@@ -48,17 +48,16 @@ namespace phonetolinux.Services
 
             try
             {
-                string encodedNumber = Uri.EscapeDataString(number);
-                string responseJson = await httpClient.GetStringAsync($"{Endpoint}?number={encodedNumber}");
+                string encodedNumber = Uri.EscapeDataString(number.Trim());
+                using var response = await httpClient.GetAsync($"{Endpoint}?number={encodedNumber}");
+                if (!response.IsSuccessStatusCode)
+                    return new List<ChatMessageItem>();
+
+                string responseJson = await response.Content.ReadAsStringAsync();
 
                 var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                var messages = JsonSerializer.Deserialize<List<ChatMessageItem>>(responseJson, options) 
-                               ?? new List<ChatMessageItem>();
-
-                // Filter out duplicate messages by text body and direction flag
-                return messages
-                    .DistinctBy(m => new { m.Text, m.IsOutgoing })
-                    .ToList();
+                return JsonSerializer.Deserialize<List<ChatMessageItem>>(responseJson, options)
+                       ?? new List<ChatMessageItem>();
             }
             catch
             {

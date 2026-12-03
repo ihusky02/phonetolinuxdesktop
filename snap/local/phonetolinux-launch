@@ -1,0 +1,51 @@
+#!/bin/sh
+set -e
+
+ARCH_TRIPLET="x86_64-linux-gnu"
+if [ "$(uname -m)" = "aarch64" ]; then
+    ARCH_TRIPLET="aarch64-linux-gnu"
+fi
+
+# Configure runtime library paths (GNOME platform snap + GPU mesa-2404 snap + bundled libs)
+PLATFORM_LIB="$SNAP/gnome-platform/usr/lib/$ARCH_TRIPLET"
+PLATFORM_LIB_ROOT="$SNAP/gnome-platform/lib/$ARCH_TRIPLET"
+GPU_LIB="$SNAP/gpu-2404/usr/lib/$ARCH_TRIPLET"
+SNAP_LIB="$SNAP/usr/lib/$ARCH_TRIPLET"
+
+export LD_LIBRARY_PATH="$SNAP/app:$GPU_LIB:$PLATFORM_LIB:$PLATFORM_LIB_ROOT:$SNAP_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$SNAP/gnome-platform/usr/bin:$SNAP/usr/bin:$PATH"
+
+# Ensure XDG directories exist inside strict Snap confinement so .NET SpecialFolder never returns ""
+USER_DATA_BASE="${SNAP_USER_DATA:-$HOME}"
+CACHE_BASE="${SNAP_USER_COMMON:-$HOME}/.cache"
+
+export XDG_DATA_HOME="$USER_DATA_BASE/.local/share"
+export XDG_CONFIG_HOME="$USER_DATA_BASE/.config"
+export XDG_CACHE_HOME="$CACHE_BASE"
+mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$CACHE_BASE/dotnet_bundle_extract" "$CACHE_BASE/fontconfig"
+
+# Fonts & XDG desktop integration
+if [ -d "$SNAP/gnome-platform/etc/fonts" ]; then
+    export FONTCONFIG_PATH="$SNAP/gnome-platform/etc/fonts"
+elif [ -d "/etc/fonts" ]; then
+    export FONTCONFIG_PATH="/etc/fonts"
+fi
+
+export XDG_DATA_DIRS="$SNAP/data-dir:$SNAP/gnome-platform/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+PIXBUF_CACHE="$SNAP/gnome-platform/usr/lib/$ARCH_TRIPLET/gdk-pixbuf-2.0/2.10.0/loaders.cache"
+if [ -f "$PIXBUF_CACHE" ]; then
+    export GDK_PIXBUF_MODULE_FILE="$PIXBUF_CACHE"
+fi
+
+export DOTNET_BUNDLE_EXTRACT_BASE_DIR="$CACHE_BASE/dotnet_bundle_extract"
+
+# Fall back to globalization invariant mode only if no libicu is discoverable
+if ! ls "$PLATFORM_LIB"/libicuuc.so* "$GPU_LIB"/libicuuc.so* "$SNAP_LIB"/libicuuc.so* /usr/lib/"$ARCH_TRIPLET"/libicuuc.so* >/dev/null 2>&1; then
+    export DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+fi
+
+cd "$SNAP/app"
+if [ -x "$SNAP/gpu-2404/bin/gpu-2404-provider-wrapper" ]; then
+    exec "$SNAP/gpu-2404/bin/gpu-2404-provider-wrapper" "$SNAP/app/phonetolinux" "$@"
+fi
+exec "$SNAP/app/phonetolinux" "$@"

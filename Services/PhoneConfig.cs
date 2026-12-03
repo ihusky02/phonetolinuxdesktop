@@ -82,5 +82,21 @@ public static class PhoneConfig
         catch (Exception) { }
     }
 
+    public static string GetStorageDirectory()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(localAppData))
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (string.IsNullOrWhiteSpace(home))
+                home = Environment.GetEnvironmentVariable("HOME") ?? "/tmp";
+            localAppData = Path.Combine(home, ".local", "share");
+        }
+
+        string dir = Path.Combine(localAppData, "phonetolinux");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
     public static string GetBaseUrl() => $"http://{PhoneIp}:{Port}";
 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -12,13 +13,17 @@ namespace phonetolinux.Services
         [JsonPropertyName("name")]
         public string Name { get; set; } = string.Empty;
 
-        // Poprawiono klucz na "phone", który zwraca serwer telefonu
         [JsonPropertyName("phone")]
         public string PhoneNumber { get; set; } = string.Empty;
     }
 
     public class PhonetoLinuxContacts
     {
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private readonly HttpClient _httpClient;
 
         public PhonetoLinuxContacts()
@@ -31,23 +36,33 @@ namespace phonetolinux.Services
 
         private string GetBaseUrl() => PhoneConfig.GetBaseUrl();
 
-        // Pobieranie listy kontaktów z serwera na Androidzie
         public async Task<List<PhoneContact>> GetContactsAsync()
         {
+            if (string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
+            {
+                return new List<PhoneContact>();
+            }
+
             try
             {
                 string url = $"{GetBaseUrl()}/contacts";
-                string jsonResponse = await _httpClient.GetStringAsync(url);
+                using var response = await _httpClient.GetAsync(url);
 
-                // WYŚWIETLAMY PIERWSZE 500 ZNAKÓW JSON-A W KONSOLI TERMINALA
-                Console.WriteLine($"[DEBUG RAW JSON]: {jsonResponse.Substring(0, Math.Min(jsonResponse.Length, 500))}");
-
-                var contacts = JsonSerializer.Deserialize<List<PhoneContact>>(jsonResponse, new JsonSerializerOptions
+                if (response.StatusCode == HttpStatusCode.Forbidden)
                 {
-                    PropertyNameCaseInsensitive = true
-                });
+                    Console.WriteLine("[CONTACTS] HTTP 403 Forbidden: brak uprawnienia READ_CONTACTS na telefonie.");
+                    return new List<PhoneContact>();
+                }
 
-                return contacts ?? new List<PhoneContact>();
+                if (!response.IsSuccessStatusCode)
+                {
+                    Console.WriteLine($"[CONTACTS] HTTP {(int)response.StatusCode}");
+                    return new List<PhoneContact>();
+                }
+
+                string jsonResponse = await response.Content.ReadAsStringAsync();
+                return JsonSerializer.Deserialize<List<PhoneContact>>(jsonResponse, JsonOptions)
+                       ?? new List<PhoneContact>();
             }
             catch (Exception ex)
             {

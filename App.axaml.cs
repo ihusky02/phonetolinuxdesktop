@@ -1,6 +1,10 @@
+using System;
+using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Threading;
 using phonetolinux.Services;
 using phonetolinux.ViewModels;
 using phonetolinux.Views;
@@ -15,59 +19,82 @@ public partial class App : Application
         AvaloniaXamlLoader.Load(this);
     }
 
-    public override async void OnFrameworkInitializationCompleted()
+    public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            // If the IP address is not configured yet, launch the setup window first
-            if (string.IsNullOrEmpty(PhoneConfig.PhoneIp))
+            // Restore saved phoneIp from paired_device.dat if config.json does not have it yet
+            if (string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
             {
+                string pairedIp = DeviceIpResolver.LoadPairedDeviceIp();
+                if (!string.IsNullOrWhiteSpace(pairedIp))
+                {
+                    PhoneConfig.SaveIp(pairedIp);
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
+            {
+                // Keep app alive during IpConfigWindow -> MainWindow swap
+                desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
                 var configWindow = new IpConfigWindow();
                 desktop.MainWindow = configWindow;
 
-                // Handle setup window closing event
-                configWindow.Closed += (sender, args) =>
+                configWindow.Closed += (_, _) =>
                 {
-                    if (!string.IsNullOrEmpty(PhoneConfig.PhoneIp))
+                    if (!string.IsNullOrWhiteSpace(PhoneConfig.PhoneIp))
                     {
                         var mainWindow = new MainWindow
                         {
                             DataContext = new MainViewModel()
                         };
                         desktop.MainWindow = mainWindow;
+                        desktop.ShutdownMode = ShutdownMode.OnLastWindowClose;
                         mainWindow.Show();
                     }
                     else
                     {
-                        // Shutdown application if configuration was cancelled
                         desktop.Shutdown();
                     }
                 };
             }
             else
             {
-                // Attempt to automatically discover updated phone IP on network change
-                var autoIpService = new AutochangeIP();
-
-                // Retrieve the pairing secret from PhoneConfig or Services
-                string pairingSecret = PhoneConfig.PairingSecret;
-
-                if (!string.IsNullOrEmpty(pairingSecret))
-                {
-                    string? discoveredIp = await autoIpService.DiscoverPhoneIpAsync(pairingSecret, timeoutMs: 2000);
-
-                    if (!string.IsNullOrEmpty(discoveredIp))
-                    {
-                        PhoneConfig.PhoneIp = discoveredIp;
-                        // PhoneConfig.Save();
-                    }
-                }
-
-                // Launch main application window
+                // Assign MainWindow synchronously so Avalonia desktop lifetime stays active immediately
+                var mainViewModel = new MainViewModel();
                 desktop.MainWindow = new MainWindow
                 {
-                    DataContext = new MainViewModel(),
+                    DataContext = mainViewModel,
                 };
+
+                // Run /ping check + UDP 8889 discovery fallback asynchronously in background
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        bool savedReachable = await DeviceIpResolver.PingPhoneAsync(PhoneConfig.PhoneIp);
+                        if (!savedReachable && !string.IsNullOrWhiteSpace(PhoneConfig.PairingSecret))
+                        {
+                            var autoIpService = new AutochangeIP();
+                            string? discoveredIp = await autoIpService.DiscoverPhoneIpAsync(PhoneConfig.PairingSecret, timeoutMs: 2000);
+                            if (!string.IsNullOrWhiteSpace(discoveredIp) &&
+                                !string.Equals(discoveredIp, PhoneConfig.PhoneIp, StringComparison.Ordinal))
+                            {
+                                PhoneConfig.SaveIp(discoveredIp);
+                                Dispatcher.UIThread.Post(() =>
+                                {
+                                    mainViewModel.ConnectedDeviceIp = discoveredIp;
+                                    _ = mainViewModel.RefreshDeviceInfoAsync();
+                                });
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[STARTUP IP DISCOVERY] {ex.Message}");
+                    }
+                });
             }
         }
 

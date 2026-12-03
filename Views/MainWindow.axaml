@@ -67,15 +67,16 @@
                             Padding="14"
                             Margin="0,0,0,14">
                         <Grid ColumnDefinitions="Auto, *">
-                            <!-- Stylized Phone Silhouette -->
+                            <!-- Default Generic Phone Silhouette -->
                             <Border Grid.Column="0"
-                                    Width="42" Height="64"
+                                    Width="42" Height="68"
                                     CornerRadius="8"
                                     Background="{DynamicResource CardBackground}"
                                     BorderBrush="{DynamicResource CardBorderBrush}"
                                     BorderThickness="1.5"
                                     Margin="0,0,12,0"
-                                    Padding="4">
+                                    Padding="4"
+                                    IsVisible="{Binding !IsFairphone5}">
                                 <Grid RowDefinitions="Auto, *, Auto">
                                     <Border Grid.Row="0" Width="12" Height="2" CornerRadius="1"
                                             Background="{DynamicResource TextTertiaryBrush}"
@@ -91,28 +92,83 @@
                                 </Grid>
                             </Border>
 
+                            <!-- Dedicated Fairphone 5 (FP5) Graphic Silhouette -->
+                            <Border Grid.Column="0"
+                                    Width="44" Height="70"
+                                    CornerRadius="9"
+                                    Background="#232B2E"
+                                    BorderBrush="#2E9E6E"
+                                    BorderThickness="1.6"
+                                    Margin="0,0,12,0"
+                                    Padding="5"
+                                    ToolTip.Tip="Fairphone 5 (FP5)"
+                                    IsVisible="{Binding IsFairphone5}">
+                                <Grid RowDefinitions="Auto, *, Auto">
+                                    <!-- Iconic Fairphone 5 triangular triple-camera island -->
+                                    <Border Grid.Row="0"
+                                            Width="22" Height="22"
+                                            CornerRadius="6"
+                                            Background="#14191B"
+                                            BorderBrush="#3D4C52"
+                                            BorderThickness="1"
+                                            HorizontalAlignment="Left"
+                                            Margin="1,1,0,0">
+                                        <Canvas Width="20" Height="20">
+                                            <Ellipse Canvas.Left="3" Canvas.Top="2.5" Width="6" Height="6" Fill="#53C996"/>
+                                            <Ellipse Canvas.Left="3" Canvas.Top="11" Width="6" Height="6" Fill="#6DA9D2"/>
+                                            <Ellipse Canvas.Left="11" Canvas.Top="6.5" Width="5.5" Height="5.5" Fill="#B8C4C9"/>
+                                        </Canvas>
+                                    </Border>
+
+                                    <TextBlock Grid.Row="1"
+                                               Text="FP5"
+                                               FontSize="8.5"
+                                               FontWeight="Bold"
+                                               Foreground="#7CE2B5"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+
+                                    <Border Grid.Row="2" Width="14" Height="2" CornerRadius="1"
+                                            Background="#2E9E6E"
+                                            HorizontalAlignment="Center" Margin="0,0,0,1"/>
+                                </Grid>
+                            </Border>
+
                             <!-- Device Info -->
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                                 <TextBlock Text="{Binding ConnectedDeviceName}"
                                            FontSize="14"
                                            FontWeight="SemiBold"
                                            Foreground="{DynamicResource TextPrimaryBrush}"
                                            TextTrimming="CharacterEllipsis"/>
 
+                                <TextBlock Text="{Binding ConnectedDeviceSubtitle}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           IsVisible="{Binding ConnectedDeviceSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                           TextTrimming="CharacterEllipsis"/>
+
                                 <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                                     <Ellipse Width="8" Height="8" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
-                                    <TextBlock Text="Połączono"
+                                    <TextBlock Text="{Binding ConnectionStatusText}"
                                                FontSize="12"
                                                FontWeight="Medium"
                                                Foreground="{DynamicResource SuccessBrush}"
                                                VerticalAlignment="Center"/>
                                 </StackPanel>
 
-                                <TextBlock Text="{Binding ConnectedDeviceIp}"
-                                           FontSize="11.5"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                           IsVisible="{Binding ConnectedDeviceIp, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                                           TextTrimming="CharacterEllipsis"/>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="{Binding ConnectedDeviceBatteryText}"
+                                               FontSize="11.5"
+                                               FontWeight="Medium"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               IsVisible="{Binding ConnectedDeviceBatteryText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                    <TextBlock Text="{Binding ConnectedDeviceIp}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               IsVisible="{Binding ConnectedDeviceIp, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               TextTrimming="CharacterEllipsis"/>
+                                </StackPanel>
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -217,7 +273,7 @@
             </Border>
 
             <!-- RIGHT MAIN WORKSPACE -->
-            <Grid Grid.Column="1" RowDefinitions="58, *" Background="{DynamicResource TopBarBackground}">
+            <Grid Grid.Column="1" RowDefinitions="58, Auto, *" Background="{DynamicResource TopBarBackground}">
 
                 <!-- TOP NAVIGATION BAR (Windows 11 Phone Link Horizontal Tabs) -->
                 <Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="18,0,18,0">
@@ -275,8 +331,34 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- ROUNDED WINUI 3 CONTENT SURFACE -->
+                <!-- GLOBAL STATUS / ERROR BANNER (403, 500, Android 17 LAN permission hint) -->
                 <Border Grid.Row="1"
+                        Background="{DynamicResource DangerSoftBrush}"
+                        BorderBrush="{DynamicResource CardBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="14,8"
+                        Margin="18,0,18,10"
+                        IsVisible="{Binding HasAppStatusBanner}">
+                    <Grid ColumnDefinitions="*, Auto">
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding AppStatusBanner}"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="12.5"
+                                   TextWrapping="Wrap"
+                                   VerticalAlignment="Center"/>
+                        <Button Grid.Column="1"
+                                Classes="ghost-btn"
+                                Padding="6,2"
+                                ToolTip.Tip="Zamknij komunikat"
+                                Command="{Binding DismissAppStatusBannerCommand}">
+                            <fi:SymbolIcon Symbol="Dismiss" FontSize="14"/>
+                        </Button>
+                    </Grid>
+                </Border>
+
+                <!-- ROUNDED WINUI 3 CONTENT SURFACE -->
+                <Border Grid.Row="2"
                         Background="{DynamicResource ContentSurfaceBackground}"
                         BorderBrush="{DynamicResource SubtleBorderBrush}"
                         BorderThickness="1,1,0,0"
@@ -492,7 +574,7 @@
                         </Grid>
 
                         <!-- TAB 1: CONTACTS -->
-                        <Grid RowDefinitions="Auto, Auto, *" Margin="24,20">
+                        <Grid RowDefinitions="Auto, Auto, Auto, *" Margin="24,20">
                             <Grid Grid.Row="0" ColumnDefinitions="*, Auto" Margin="0,0,0,14">
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Kontakty" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
@@ -507,8 +589,23 @@
                                 </Button>
                             </Grid>
 
-                            <!-- Search Input -->
+                            <!-- Contacts Permission / Error Banner (e.g., HTTP 403 READ_CONTACTS) -->
                             <Border Grid.Row="1"
+                                    Background="{DynamicResource DangerSoftBrush}"
+                                    BorderBrush="{DynamicResource CardBorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="12,8"
+                                    Margin="0,0,0,12"
+                                    IsVisible="{Binding HasContactsStatusMessage}">
+                                <TextBlock Text="{Binding ContactsStatusMessage}"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           FontSize="12.5"
+                                           TextWrapping="Wrap"/>
+                            </Border>
+
+                            <!-- Search Input -->
+                            <Border Grid.Row="2"
                                     Background="{DynamicResource InputBackground}"
                                     BorderBrush="{DynamicResource CardBorderBrush}"
                                     BorderThickness="1"
@@ -528,7 +625,7 @@
                                 </Grid>
                             </Border>
 
-                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
                                 <ItemsControl ItemsSource="{Binding ContactsList}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
@@ -1038,33 +1135,75 @@
         <!-- ACTIVE / INCOMING CALL OVERLAY -->
         <Grid Background="{DynamicResource OverlayBackdropBrush}" IsVisible="{Binding IsInCall}">
             <Border Classes="win-card"
-                    Width="360"
-                    Padding="32,36"
+                    Width="390"
+                    Padding="32,32"
                     CornerRadius="16"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center">
                 <StackPanel Spacing="14" HorizontalAlignment="Center">
-                    <Border Width="96" Height="96" CornerRadius="48"
+                    <Border Width="92" Height="92" CornerRadius="46"
                             Background="{DynamicResource AvatarBgBrush}"
                             HorizontalAlignment="Center">
-                        <TextBlock Text="{Binding ContactName, Converter={StaticResource InitialsConverter}}"
-                                   FontSize="34" FontWeight="SemiBold"
+                        <TextBlock Text="{Binding ActiveCallContactName, Converter={StaticResource InitialsConverter}}"
+                                   FontSize="32" FontWeight="SemiBold"
                                    Foreground="{DynamicResource AvatarTextBrush}"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
 
                     <StackPanel Spacing="4" HorizontalAlignment="Center">
-                        <TextBlock Text="{Binding ContactName}"
+                        <TextBlock Text="{Binding CallStatusText}"
+                                   FontSize="12.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentBrush}"
+                                   TextAlignment="Center"
+                                   IsVisible="{Binding CallStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                        <TextBlock Text="{Binding ActiveCallContactName}"
                                    FontSize="22" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}"
-                                   TextAlignment="Center"/>
-                        <TextBlock Text="{Binding PhoneNumber}"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap"/>
+                        <TextBlock Text="{Binding ActiveCallNumber}"
                                    FontSize="14.5"
                                    Foreground="{DynamicResource TextSecondaryBrush}"
-                                   TextAlignment="Center"/>
+                                   TextAlignment="Center"
+                                   IsVisible="{Binding ActiveCallNumber, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                     </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Spacing="24" HorizontalAlignment="Center" Margin="0,18,0,0">
+                    <!-- Bluetooth Audio (HFP / LE Audio) Routing Control -->
+                    <Button Classes="subtle-card-btn"
+                            HorizontalAlignment="Center"
+                            Padding="14,8"
+                            IsEnabled="{Binding !IsBluetoothAudioBusy}"
+                            ToolTip.Tip="Przekieruj dźwięk rozmowy przez Bluetooth (HFP / LE Audio)"
+                            Command="{Binding ToggleBluetoothAudioCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <fi:SymbolIcon Symbol="Bluetooth" FontSize="16" Foreground="{DynamicResource AccentBrush}"/>
+                            <TextBlock Text="Audio Bluetooth: Włączone"
+                                       FontSize="12.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource SuccessBrush}"
+                                       IsVisible="{Binding IsBluetoothAudioEnabled}"/>
+                            <TextBlock Text="Przekieruj dźwięk (Bluetooth)"
+                                       FontSize="12.5" FontWeight="Medium"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       IsVisible="{Binding !IsBluetoothAudioEnabled}"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Bluetooth Audio Feedback / 403 / 404 Hint -->
+                    <Border Background="{DynamicResource CardBackgroundSecondary}"
+                            BorderBrush="{DynamicResource CardBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,7"
+                            MaxWidth="320"
+                            IsVisible="{Binding HasBluetoothAudioStatus}">
+                        <TextBlock Text="{Binding BluetoothAudioStatus}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Spacing="24" HorizontalAlignment="Center" Margin="0,12,0,0">
                         <Button Width="62" Height="62" CornerRadius="31"
                                 Background="{DynamicResource DangerBrush}"
                                 BorderThickness="0"

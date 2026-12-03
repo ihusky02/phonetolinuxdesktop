@@ -2,6 +2,43 @@
 
 ---
 
+## [2026-12-03] - Android 17 / LineageOS 24.0 / Fairphone 5 Compatibility & Snap Packaging (v1.1.0)
+
+### 🇵🇱 Wersja Polska
+- **Fairphone 5 i Android 17 (`/pair/` i `/device/info`):**
+  - Dodano mapowanie urządzenia Fairphone 5 (`manufacturer="Fairphone"`, `model`/`deviceCode="FP5"`) z dedykowaną grafiką w panelu bocznym.
+  - Dodano pełną obsługę `androidVersion="17"` (dowolny string) oraz opcjonalnego pola `batteryLevel: null` i `isCharging`.
+- **Strumień SSE (`/sms_stream`):**
+  - Jawne kodowanie UTF-8, ignorowanie komentarzy `: ping` i pustych linii, automatyczne wznawianie z backoffem (3–10 s).
+  - Aktualizacja istniejącej nakładki połączenia przy kolejnym zdarzeniu `incoming_call` (`Unknown` → nazwa/numer), obsługa `call_active` oraz reset stanu Bluetooth audio po `call_ended`.
+  - Dopasowywanie nadawców SMS po numerze i nazwie kontaktu wraz z odświeżaniem wątków i aktywnego czatu.
+- **HTTP, błędy i Bluetooth Audio:**
+  - Przejście na `GET /call?number=...`, `GET /call?action=answer`, `GET /call?action=end` z pełnym URL-encoding (`+` → `%2B`) oraz obsługą kodów `400/403/500`.
+  - Obsługa HTTP `403` dla `/contacts`, HTTP `500` / `success: false` dla `DELETE /delete_conversation` oraz routing audio Bluetooth (`GET /bluetooth_audio?state=on|off`) z obsługą `403/404/500`.
+  - Podpowiedź uprawnienia `ACCESS_LOCAL_NETWORK` (Android 17) przy timeoutach sieciowych.
+- **WebDAV (port 5001) i UDP 8889:**
+  - Preferowanie `<d:displayname>`, dekodowanie `%XX` w `<d:href>`, niekrytyczna obsługa `403 Forbidden` (Scoped Storage) oraz wsparcie metod `MKCOL`, `DELETE`, `HEAD`.
+  - Zwracanie `pairingSecret` w odpowiedzi `POST /pair/` oraz zachowanie fallbacku po zapisanym IP + `GET /ping`.
+- **Czyszczenie po Fedorze i paczka Snap:**
+  - Usunięto pozostałości po RPM/Copr (`phonetolinux.spec`, lokalny `Nuget.config`, `metainfo.xml`, wcommitowane katalogi `out/` i `Library/`).
+  - Dodano konfigurację i gotowy pakiet Snap.
+
+### 🇬🇧 English Version
+- **Fairphone 5 & Android 17 (`/pair/` & `/device/info`):**
+  - Added Fairphone 5 (`FP5`) mapping with dedicated device silhouette, flexible string `androidVersion` (`"17"`), and nullable `batteryLevel`.
+- **SSE Stream (`/sms_stream`):**
+  - Explicit UTF-8 reading, ignoring `: ping` comment lines, reconnect backoff (3–10s), in-place call overlay updates (`incoming_call`, `call_active`, `call_ended`), and contact/number SMS matching.
+- **HTTP, Error Codes & Bluetooth Audio:**
+  - Switched `/call` to `GET` with full `Uri.EscapeDataString`, added `403`/`404`/`500` handling across `/contacts`, `/call`, `/delete_conversation`, and `/bluetooth_audio`.
+  - Added Android 17 `ACCESS_LOCAL_NETWORK` timeout guidance.
+- **WebDAV (port 5001) & UDP 8889:**
+  - DisplayName preference, `%XX` href decoding, non-fatal `403` Scoped Storage handling, plus `MKCOL`, `DELETE`, and `HEAD` support.
+  - Added `pairingSecret` generation in `POST /pair/` with saved IP + `GET /ping` fallback.
+- **Fedora Cleanup & Snap Package:**
+  - Removed RPM/Copr leftovers and added Snap packaging.
+
+---
+
 ## [2026-10-09] - Multi-Number Contact Dropdown List
 
 ### 🇵🇱 Wersja Polska

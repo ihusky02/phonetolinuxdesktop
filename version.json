@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
-  "downloadUrl": "https://github.com/ihusky02/phonetolinuxdesktop/releases/tag/v1.1.0",
-  "changelog": "Full Android 17 / LineageOS 24.0 / Fairphone 5 compatibility, upgraded SSE & WebDAV clients, Bluetooth audio routing, and Snap packaging"
+  "version": "1.1.1",
+  "downloadUrl": "https://github.com/ihusky02/phonetolinuxdesktop/releases/tag/v1.1.1",
+  "changelog": "Auto-route Bluetooth call audio (HFP / LE Audio), add audio-record Snap plug, and fix sent SMS disappearing during chat polling"
 }

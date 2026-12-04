@@ -2,6 +2,31 @@
 
 ---
 
+## [2026-12-04] - Bluetooth Call Audio Auto-Routing & Sent SMS Persistence Fix (v1.1.1)
+
+### 🇵🇱 Wersja Polska
+- **Automatyczne przekierowanie audio Bluetooth w połączeniach:**
+  - Dodano domyślnie włączoną opcję `AutoRouteBluetoothAudio` (z przełącznikiem w Ustawieniach), która automatycznie wywołuje `GET /bluetooth_audio?state=on` przy wybieraniu, odbieraniu i zdarzeniu `call_active` (z ponowieniem dla `MODE_IN_CALL`) oraz `state=off` po zakończeniu rozmowy.
+  - Rozszerzono `BluetoothAudioService` o sprawdzanie BlueZ przez D-Bus (`gdbus`) oraz przełączanie profilu `bluez_card.*` na `audio-gateway`.
+  - Dodano plug `audio-record` w paczce Snap dla dwukierunkowej komunikacji HFP.
+- **Naprawa wyświetlania wysłanych wiadomości SMS:**
+  - Dodano bufor oczekujących wysłanych wiadomości (`_pendingOutgoingMessages`) scalany z `/messages`, eliminując znikanie nowo wysłanych SMS podczas cyklicznego pollingu.
+  - Naprawiono `PollActiveChatMessagesAsync()`, aby nie czyściło czatu przy pustej odpowiedzi `[]` dla pierwszego wariantu numeru.
+  - Po wysłaniu SMS natychmiast aktualizowana jest lista wątków (`RecentConversations`), dodano okresową synchronizację rozmów co ~10 s oraz blokadę zbędnego przeładowania przy odświeżaniu listy.
+  - Rozluźniono walidację odpowiedzi HTTP 200 OK w `SmsPlugin`.
+
+### 🇬🇧 English Version
+- **Bluetooth Call Audio Auto-Routing:**
+  - Added enabled-by-default `AutoRouteBluetoothAudio` setting to automatically activate `GET /bluetooth_audio?state=on` on outgoing, answered, and `call_active` calls and release it on `call_ended`.
+  - Added BlueZ D-Bus inspection (`gdbus`) and PipeWire `audio-gateway` profile check in `BluetoothAudioService`.
+  - Added `audio-record` plug to the Snap package for two-way HFP voice calls.
+- **Sent SMS Visibility Fix:**
+  - Added pending outgoing SMS reconciliation so newly sent messages are never cleared by polling before Android Telephony persists them to `content://sms`.
+  - Fixed `PollActiveChatMessagesAsync()` not to wipe the chat when the first candidate number format returns `[]`.
+  - Updated `SendMessage()` to immediately update/insert the thread in the conversations sidebar, added periodic conversation refresh, and broadened HTTP 200 OK parsing in `SmsPlugin`.
+
+---
+
 ## [2026-12-03] - Android 17 / LineageOS 24.0 / Fairphone 5 Compatibility & Snap Packaging (v1.1.0)
 
 ### 🇵🇱 Wersja Polska

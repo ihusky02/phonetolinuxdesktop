@@ -71,19 +71,28 @@ namespace phonetolinux.Services
                     try
                     {
                         using var jsonDoc = JsonDocument.Parse(responseBody);
-                        if (jsonDoc.RootElement.TryGetProperty("status", out var statusProp))
+                        if (jsonDoc.RootElement.ValueKind == JsonValueKind.Object)
                         {
-                            string? statusVal = statusProp.GetString();
-                            bool ok = statusVal != null && statusVal.Equals("success", StringComparison.OrdinalIgnoreCase);
-                            return ok
-                                ? new SmsSendResult(true, null)
-                                : new SmsSendResult(false, NetworkErrorHelper.TryExtractJsonError(responseBody) ?? "Nie udało się wysłać wiadomości SMS.");
-                        }
+                            if (jsonDoc.RootElement.TryGetProperty("success", out var successProp) &&
+                                successProp.ValueKind == JsonValueKind.False)
+                            {
+                                return new SmsSendResult(false, NetworkErrorHelper.TryExtractJsonError(responseBody) ?? "Nie udało się wysłać wiadomości SMS.");
+                            }
 
-                        if (jsonDoc.RootElement.TryGetProperty("success", out var successProp) &&
-                            successProp.ValueKind == JsonValueKind.False)
-                        {
-                            return new SmsSendResult(false, NetworkErrorHelper.TryExtractJsonError(responseBody) ?? "Nie udało się wysłać wiadomości SMS.");
+                            if (jsonDoc.RootElement.TryGetProperty("status", out var statusProp) &&
+                                statusProp.ValueKind == JsonValueKind.String)
+                            {
+                                string statusVal = statusProp.GetString()?.Trim() ?? string.Empty;
+                                bool explicitlyFailed =
+                                    statusVal.Equals("error", StringComparison.OrdinalIgnoreCase) ||
+                                    statusVal.Equals("failed", StringComparison.OrdinalIgnoreCase) ||
+                                    statusVal.Equals("fail", StringComparison.OrdinalIgnoreCase);
+
+                                if (explicitlyFailed)
+                                {
+                                    return new SmsSendResult(false, NetworkErrorHelper.TryExtractJsonError(responseBody) ?? "Nie udało się wysłać wiadomości SMS.");
+                                }
+                            }
                         }
                     }
                     catch

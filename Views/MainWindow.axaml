@@ -1004,7 +1004,31 @@
                                     </Grid>
                                 </Border>
 
-                                <!-- Card 2: Appearance / Theme Switcher -->
+                                <!-- Card 2: Bluetooth Call Audio Auto-Routing -->
+                                <Border Classes="win-card" Padding="18,16">
+                                    <Grid ColumnDefinitions="Auto, *, Auto">
+                                        <Border Grid.Column="0" Width="40" Height="40" CornerRadius="10"
+                                                Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
+                                            <fi:SymbolIcon Symbol="Bluetooth" FontSize="20" Foreground="{DynamicResource AccentBrush}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                            <TextBlock Text="Automatyczne audio Bluetooth w połączeniach" FontSize="14.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="Automatycznie kieruje dźwięk rozmowy przez Bluetooth (HFP / LE Audio) na głośniki i mikrofon komputera" FontSize="12.5"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+
+                                        <ToggleSwitch Grid.Column="2"
+                                                      IsChecked="{Binding AutoRouteBluetoothAudio, Mode=TwoWay}"
+                                                      OffContent="Wył."
+                                                      OnContent="Wł."
+                                                      VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Card 3: Appearance / Theme Switcher -->
                                 <Border Classes="win-card" Padding="18,16">
                                     <Grid ColumnDefinitions="Auto, *, Auto">
                                         <Border Grid.Column="0" Width="40" Height="40" CornerRadius="10"

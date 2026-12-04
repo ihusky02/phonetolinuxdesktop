@@ -39,7 +39,12 @@ namespace phonetolinux.ViewModels
         private readonly string _storageDirectory;
         private PairingListenerService? _pairingListener;
 
+        private sealed record PendingOutgoingSms(string NormalizedKey, string Text, int MinExpectedCount, DateTimeOffset SentAt);
+
         private string? _lastNotifiedIncomingCaller;
+        private readonly List<PendingOutgoingSms> _pendingOutgoingMessages = new();
+        private readonly object _pendingOutgoingLock = new();
+        private bool _suppressConversationSelectionReload;
 
         [ObservableProperty]
         private bool _isPaired;
@@ -164,7 +169,7 @@ namespace phonetolinux.ViewModels
 
         partial void OnSelectedConversationChanged(ChatConversationItem? value)
         {
-            if (value != null)
+            if (value != null && !_suppressConversationSelectionReload)
             {
                 _ = SelectConversation(value);
             }
@@ -187,6 +192,14 @@ namespace phonetolinux.ViewModels
 
         [ObservableProperty]
         private bool _isBluetoothAudioEnabled = false;
+
+        [ObservableProperty]
+        private bool _autoRouteBluetoothAudio = PhoneConfig.AutoRouteBluetoothAudio;
+
+        partial void OnAutoRouteBluetoothAudioChanged(bool value)
+        {
+            PhoneConfig.SaveAutoRouteBluetoothAudio(value);
+        }
 
         [ObservableProperty]
         private bool _isBluetoothAudioBusy = false;
@@ -562,11 +575,18 @@ namespace phonetolinux.ViewModels
                 IsIncomingCall = false;
                 IsInCall = true;
             });
+
+            if (AutoRouteBluetoothAudio)
+            {
+                _ = AutoEnableBluetoothAudioAsync(initialDelayMs: 300, retryDelayMs: 1500);
+            }
         }
 
         private void HandleCallEnded()
         {
             Console.WriteLine("[SSE CALL] call_ended received.");
+
+            bool wasBtEnabled = IsBluetoothAudioEnabled;
 
             Dispatcher.UIThread.Post(() =>
             {
@@ -577,6 +597,11 @@ namespace phonetolinux.ViewModels
                 BluetoothAudioStatus = string.Empty;
                 _lastNotifiedIncomingCaller = null;
             });
+
+            if (wasBtEnabled)
+            {
+                _ = _bluetoothAudioService.SetBluetoothAudioAsync(false);
+            }
         }
 
         private void HandleIncomingSms(string sender, string message)
@@ -677,14 +702,25 @@ namespace phonetolinux.ViewModels
         {
             Task.Run(async () =>
             {
+                int tick = 0;
                 while (true)
                 {
                     await Task.Delay(2500);
+                    tick++;
                     try
                     {
-                        if (IsPaired && SelectedTabIndex == 2 && !string.IsNullOrEmpty(PhoneNumber) && PhoneNumber != "Select contact")
+                        if (IsPaired && SelectedTabIndex == 2)
                         {
-                            await PollActiveChatMessagesAsync();
+                            if (!string.IsNullOrEmpty(PhoneNumber) && PhoneNumber != "Select contact")
+                            {
+                                await PollActiveChatMessagesAsync();
+                            }
+
+                            // Periodically refresh conversation list (~10s) so SMS sent from phone also appear
+                            if (tick % 4 == 0)
+                            {
+                                await LoadConversationsAsync();
+                            }
                         }
                     }
                     catch { }
@@ -692,11 +728,94 @@ namespace phonetolinux.ViewModels
             });
         }
 
+        private static string NormalizeAddressKey(string? address)
+        {
+            if (string.IsNullOrWhiteSpace(address)) return string.Empty;
+            string trimmed = address.Trim();
+            if (trimmed.Any(char.IsLetter))
+                return trimmed.ToLowerInvariant();
+            return GetLast9Digits(trimmed);
+        }
+
+        private void RecordPendingOutgoingSms(string targetNumber, string text)
+        {
+            string key = NormalizeAddressKey(targetNumber);
+            if (string.IsNullOrEmpty(key)) return;
+
+            int existingCount = MessagesList.Count(m => m.IsOutgoing && string.Equals(m.Text, text, StringComparison.Ordinal));
+            lock (_pendingOutgoingLock)
+            {
+                _pendingOutgoingMessages.Add(new PendingOutgoingSms(
+                    key,
+                    text,
+                    existingCount + 1,
+                    DateTimeOffset.UtcNow));
+            }
+        }
+
+        private List<ChatMessageItem> MergeWithPendingOutgoing(string address, List<ChatMessageItem> serverMessages)
+        {
+            string key = NormalizeAddressKey(address);
+            var merged = new List<ChatMessageItem>(serverMessages);
+            if (string.IsNullOrEmpty(key)) return merged;
+
+            DateTimeOffset cutoff = DateTimeOffset.UtcNow.AddMinutes(-30);
+            lock (_pendingOutgoingLock)
+            {
+                _pendingOutgoingMessages.RemoveAll(p => p.SentAt < cutoff);
+
+                var confirmed = new List<PendingOutgoingSms>();
+                foreach (var pending in _pendingOutgoingMessages.Where(p => p.NormalizedKey == key))
+                {
+                    int serverCount = serverMessages.Count(m =>
+                        m.IsOutgoing && string.Equals(m.Text, pending.Text, StringComparison.Ordinal));
+
+                    if (serverCount >= pending.MinExpectedCount)
+                    {
+                        confirmed.Add(pending);
+                    }
+                    else
+                    {
+                        int mergedCount = merged.Count(m =>
+                            m.IsOutgoing && string.Equals(m.Text, pending.Text, StringComparison.Ordinal));
+                        if (mergedCount < pending.MinExpectedCount)
+                        {
+                            merged.Add(new ChatMessageItem { Text = pending.Text, IsOutgoing = true });
+                        }
+                    }
+                }
+
+                foreach (var item in confirmed)
+                {
+                    _pendingOutgoingMessages.Remove(item);
+                }
+            }
+
+            return merged;
+        }
+
+        private static bool AreMessageListsEqual(IList<ChatMessageItem> current, IList<ChatMessageItem> updated)
+        {
+            if (current.Count != updated.Count) return false;
+            for (int i = 0; i < current.Count; i++)
+            {
+                if (current[i].IsOutgoing != updated[i].IsOutgoing ||
+                    !string.Equals(current[i].Text, updated[i].Text, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         private async Task PollActiveChatMessagesAsync()
         {
-            if (string.IsNullOrWhiteSpace(PhoneNumber)) return;
+            string currentAddress = PhoneNumber;
+            if (string.IsNullOrWhiteSpace(currentAddress)) return;
 
-            var candidates = BuildAddressCandidates(PhoneNumber);
+            var candidates = BuildAddressCandidates(currentAddress);
+            List<ChatMessageItem>? bestFetched = null;
+
             foreach (var target in candidates)
             {
                 try
@@ -710,25 +829,33 @@ namespace phonetolinux.ViewModels
 
                         if (fetchedMessages != null)
                         {
-                            await Dispatcher.UIThread.InvokeAsync(() =>
+                            bestFetched = fetchedMessages;
+                            if (fetchedMessages.Count > 0)
                             {
-                                bool needsUpdate = fetchedMessages.Count != MessagesList.Count ||
-                                                   (fetchedMessages.Count > 0 && MessagesList.Count > 0 &&
-                                                    (fetchedMessages[^1].Text != MessagesList[^1].Text ||
-                                                     fetchedMessages[^1].IsOutgoing != MessagesList[^1].IsOutgoing));
-
-                                if (needsUpdate)
-                                {
-                                    MessagesList.Clear();
-                                    foreach (var msg in fetchedMessages) MessagesList.Add(msg);
-                                }
-                            });
-                            return;
+                                break;
+                            }
                         }
                     }
                 }
                 catch { }
             }
+
+            if (bestFetched == null) return;
+
+            var merged = MergeWithPendingOutgoing(currentAddress, bestFetched);
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                // Ensure the user has not switched to another conversation while fetching
+                if (!string.Equals(NormalizeAddressKey(PhoneNumber), NormalizeAddressKey(currentAddress), StringComparison.Ordinal))
+                    return;
+
+                if (!AreMessageListsEqual(MessagesList, merged))
+                {
+                    MessagesList.Clear();
+                    foreach (var msg in merged) MessagesList.Add(msg);
+                }
+            });
         }
 
         private static List<string> BuildAddressCandidates(string addressInput)
@@ -924,6 +1051,9 @@ namespace phonetolinux.ViewModels
                     if (fetchedThreads.Count > 0)
                     {
                         var prevSelected = SelectedConversation;
+                        string prevSelectedKey = NormalizeAddressKey(prevSelected?.PhoneNumber ?? PhoneNumber);
+                        var existingLocalThreads = _allConversations.ToList();
+
                         _allConversations.Clear();
                         ChatConversationItem? toSelect = null;
                         foreach (var thread in fetchedThreads)
@@ -936,11 +1066,52 @@ namespace phonetolinux.ViewModels
                                 LastMessage = thread.lastMessage ?? "...",
                                 PhoneNumber = rawAddr
                             };
+
+                            // Preserve newer pending outgoing message snippet if server has not saved it yet
+                            string key = NormalizeAddressKey(rawAddr);
+                            lock (_pendingOutgoingLock)
+                            {
+                                var latestPending = _pendingOutgoingMessages.LastOrDefault(p => p.NormalizedKey == key);
+                                if (latestPending != null)
+                                {
+                                    item.LastMessage = latestPending.Text;
+                                }
+                            }
+
                             _allConversations.Add(item);
 
-                            if (prevSelected != null && (item.PhoneNumber == prevSelected.PhoneNumber || item.ContactName == prevSelected.ContactName))
+                            if (!string.IsNullOrEmpty(prevSelectedKey) &&
+                                (NormalizeAddressKey(item.PhoneNumber) == prevSelectedKey ||
+                                 (prevSelected != null && string.Equals(item.ContactName, prevSelected.ContactName, StringComparison.OrdinalIgnoreCase))))
                             {
                                 toSelect = item;
+                            }
+                        }
+
+                        // Keep any newly started local thread that still has pending outgoing messages
+                        lock (_pendingOutgoingLock)
+                        {
+                            foreach (var pendingGroup in _pendingOutgoingMessages.GroupBy(p => p.NormalizedKey))
+                            {
+                                bool alreadyPresent = _allConversations.Any(c => NormalizeAddressKey(c.PhoneNumber) == pendingGroup.Key);
+                                if (!alreadyPresent)
+                                {
+                                    var localPrev = existingLocalThreads.FirstOrDefault(c => NormalizeAddressKey(c.PhoneNumber) == pendingGroup.Key);
+                                    var lastPending = pendingGroup.Last();
+                                    var newConv = localPrev ?? new ChatConversationItem
+                                    {
+                                        ContactName = ResolveContactName(PhoneNumber, null),
+                                        PhoneNumber = PhoneNumber,
+                                        LastMessage = lastPending.Text
+                                    };
+                                    newConv.LastMessage = lastPending.Text;
+                                    _allConversations.Insert(0, newConv);
+
+                                    if (pendingGroup.Key == prevSelectedKey)
+                                    {
+                                        toSelect = newConv;
+                                    }
+                                }
                             }
                         }
 
@@ -948,7 +1119,15 @@ namespace phonetolinux.ViewModels
 
                         if (toSelect != null && RecentConversations.Contains(toSelect))
                         {
-                            SelectedConversation = toSelect;
+                            _suppressConversationSelectionReload = true;
+                            try
+                            {
+                                SelectedConversation = toSelect;
+                            }
+                            finally
+                            {
+                                _suppressConversationSelectionReload = false;
+                            }
                         }
                     }
                 });
@@ -1009,8 +1188,9 @@ namespace phonetolinux.ViewModels
                 PhoneNumber = phoneNumber;
                 ContactName = ResolveContactName(phoneNumber, null);
 
+                string targetKey = NormalizeAddressKey(phoneNumber);
                 var matchingConv = RecentConversations.FirstOrDefault(c =>
-                    (!string.IsNullOrEmpty(c.PhoneNumber) && c.PhoneNumber == phoneNumber) ||
+                    (!string.IsNullOrEmpty(c.PhoneNumber) && NormalizeAddressKey(c.PhoneNumber) == targetKey) ||
                     (!string.IsNullOrEmpty(c.ContactName) && c.ContactName.Equals(ContactName, StringComparison.OrdinalIgnoreCase)));
 
                 if (matchingConv != null)
@@ -1047,6 +1227,10 @@ namespace phonetolinux.ViewModels
                 CallStatusText = string.Empty;
                 AppStatusBanner = result.ErrorMessage ?? "Nie udało się wykonać połączenia.";
             }
+            else if (AutoRouteBluetoothAudio)
+            {
+                _ = AutoEnableBluetoothAudioAsync(initialDelayMs: 1200, retryDelayMs: 2000);
+            }
         }
 
         [RelayCommand]
@@ -1056,18 +1240,72 @@ namespace phonetolinux.ViewModels
             string targetNumber = string.IsNullOrEmpty(PhoneNumber) && ActiveChat != null ? ActiveChat.PhoneNumber : PhoneNumber;
             if (string.IsNullOrEmpty(targetNumber)) return;
 
-            string textToSend = _emojiPlugin.Execute(CurrentMessageText);
+            string textToSend = _emojiPlugin.Execute(CurrentMessageText).Trim();
+            if (string.IsNullOrWhiteSpace(textToSend)) return;
+
             var result = await _smsPlugin.SendSmsWithStatusAsync(targetNumber, textToSend);
 
             if (result.Success)
             {
-                MessagesList.Add(new ChatMessageItem { Text = textToSend, IsOutgoing = true });
-                CurrentMessageText = "";
-                AppStatusBanner = string.Empty;
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    RecordPendingOutgoingSms(targetNumber, textToSend);
+                    MessagesList.Add(new ChatMessageItem { Text = textToSend, IsOutgoing = true });
+                    CurrentMessageText = "";
+                    AppStatusBanner = string.Empty;
+                    UpsertLocalConversation(targetNumber, textToSend);
+                });
+
+                // Sync conversations with phone after giving Android Telephony time to store the sent SMS
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(2500);
+                    await LoadConversationsAsync();
+                });
             }
             else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
             {
                 AppStatusBanner = result.ErrorMessage;
+            }
+        }
+
+        private void UpsertLocalConversation(string targetNumber, string lastMessageText)
+        {
+            string targetKey = NormalizeAddressKey(targetNumber);
+            var existing = _allConversations.FirstOrDefault(c =>
+                NormalizeAddressKey(c.PhoneNumber) == targetKey ||
+                (!string.IsNullOrWhiteSpace(ContactName) && string.Equals(c.ContactName, ContactName, StringComparison.OrdinalIgnoreCase)));
+
+            if (existing != null)
+            {
+                existing.LastMessage = lastMessageText;
+                _allConversations.Remove(existing);
+                _allConversations.Insert(0, existing);
+            }
+            else
+            {
+                existing = new ChatConversationItem
+                {
+                    ContactName = string.IsNullOrWhiteSpace(ContactName) ? ResolveContactName(targetNumber, null) : ContactName,
+                    PhoneNumber = targetNumber,
+                    LastMessage = lastMessageText
+                };
+                _allConversations.Insert(0, existing);
+            }
+
+            FilterConversations();
+
+            if (RecentConversations.Contains(existing))
+            {
+                _suppressConversationSelectionReload = true;
+                try
+                {
+                    SelectedConversation = existing;
+                }
+                finally
+                {
+                    _suppressConversationSelectionReload = false;
+                }
             }
         }
 
@@ -1126,6 +1364,8 @@ namespace phonetolinux.ViewModels
             if (string.IsNullOrWhiteSpace(addressInput)) return;
 
             var candidates = BuildAddressCandidates(addressInput);
+            List<ChatMessageItem> fetched = new();
+
             foreach (var target in candidates)
             {
                 try
@@ -1140,9 +1380,8 @@ namespace phonetolinux.ViewModels
 
                         if (fetchedMessages != null && fetchedMessages.Count > 0)
                         {
-                            MessagesList.Clear();
-                            foreach (var msg in fetchedMessages) MessagesList.Add(msg);
-                            return;
+                            fetched = fetchedMessages;
+                            break;
                         }
                     }
                     else
@@ -1156,7 +1395,12 @@ namespace phonetolinux.ViewModels
                 }
             }
 
-            MessagesList.Clear();
+            var merged = MergeWithPendingOutgoing(addressInput, fetched);
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                MessagesList.Clear();
+                foreach (var msg in merged) MessagesList.Add(msg);
+            });
         }
 
         [RelayCommand]
@@ -1233,6 +1477,7 @@ namespace phonetolinux.ViewModels
         public async Task EndCall()
         {
             bool wasIncoming = IsIncomingCall;
+            bool wasBtEnabled = IsBluetoothAudioEnabled;
 
             IsInCall = false;
             IsIncomingCall = false;
@@ -1240,6 +1485,11 @@ namespace phonetolinux.ViewModels
             IsBluetoothAudioEnabled = false;
             BluetoothAudioStatus = string.Empty;
             _lastNotifiedIncomingCaller = null;
+
+            if (wasBtEnabled)
+            {
+                _ = _bluetoothAudioService.SetBluetoothAudioAsync(false);
+            }
 
             var result = await _phoneCallPlugin.EndCallWithStatusAsync(isReject: wasIncoming);
             if (!result.Success && !string.IsNullOrWhiteSpace(result.ErrorMessage))
@@ -1256,10 +1506,60 @@ namespace phonetolinux.ViewModels
             {
                 IsIncomingCall = false;
                 CallStatusText = "Trwające połączenie";
+
+                if (AutoRouteBluetoothAudio)
+                {
+                    _ = AutoEnableBluetoothAudioAsync(initialDelayMs: 600, retryDelayMs: 1800);
+                }
             }
             else if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
             {
                 AppStatusBanner = result.ErrorMessage;
+            }
+        }
+
+        private async Task AutoEnableBluetoothAudioAsync(int initialDelayMs, int retryDelayMs)
+        {
+            try
+            {
+                if (initialDelayMs > 0)
+                {
+                    await Task.Delay(initialDelayMs);
+                }
+
+                if (!IsInCall || IsBluetoothAudioEnabled || !AutoRouteBluetoothAudio)
+                    return;
+
+                var firstResult = await _bluetoothAudioService.SetBluetoothAudioAsync(true);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (!IsInCall) return;
+                    IsBluetoothAudioEnabled = firstResult.Success;
+                    BluetoothAudioStatus = firstResult.Message;
+                });
+
+                if (firstResult.Success || firstResult.StatusCode == 403)
+                    return;
+
+                // Retry once after Android Telecom finishes switching audio mode to MODE_IN_CALL
+                if (retryDelayMs > 0)
+                {
+                    await Task.Delay(retryDelayMs);
+                    if (!IsInCall || IsBluetoothAudioEnabled || !AutoRouteBluetoothAudio)
+                        return;
+
+                    var retryResult = await _bluetoothAudioService.SetBluetoothAudioAsync(true);
+                    await Dispatcher.UIThread.InvokeAsync(() =>
+                    {
+                        if (!IsInCall) return;
+                        IsBluetoothAudioEnabled = retryResult.Success;
+                        BluetoothAudioStatus = retryResult.Message;
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[BluetoothAudio Auto] {ex.Message}");
             }
         }
 

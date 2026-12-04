@@ -21,7 +21,7 @@ A modern desktop application built with Avalonia UI and .NET 10 for integrating 
 ### Installation (Snap)
 
 ```bash
-sudo snap install --dangerous ./phonetolinuxdesktop_1.1.0_amd64.snap
+sudo snap install --dangerous ./phonetolinuxdesktop_1.1.1_amd64.snap
 phonetolinuxdesktop
 ```
 
@@ -42,6 +42,6 @@ phonetolinuxdesktop
 ### Instalacja (Snap)
 
 ```bash
-sudo snap install --dangerous ./phonetolinuxdesktop_1.1.0_amd64.snap
+sudo snap install --dangerous ./phonetolinuxdesktop_1.1.1_amd64.snap
 phonetolinuxdesktop
 ```

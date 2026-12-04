@@ -17,13 +17,24 @@ public static class PhoneConfig
     {
         [JsonPropertyName("phoneIp")]
         public string PhoneIp { get; set; } = "";
+
+        [JsonPropertyName("autoRouteBluetoothAudio")]
+        public bool? AutoRouteBluetoothAudio { get; set; }
     }
 
     // Static properties initialized upon application load
-    public static string PhoneIp { get; set; } = LoadSavedIp();
+    public static string PhoneIp { get; set; }
+    public static bool AutoRouteBluetoothAudio { get; set; } = true;
     public static string PairingSecret { get; set; } = LoadSavedSecret();
 
-    private static string LoadSavedIp()
+    static PhoneConfig()
+    {
+        var model = LoadConfigModel();
+        PhoneIp = model.PhoneIp ?? string.Empty;
+        AutoRouteBluetoothAudio = model.AutoRouteBluetoothAudio ?? true;
+    }
+
+    private static ConfigModel LoadConfigModel()
     {
         try
         {
@@ -32,15 +43,32 @@ public static class PhoneConfig
                 string json = File.ReadAllText(ConfigFilePath);
                 var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
                 var config = JsonSerializer.Deserialize<ConfigModel>(json, options);
-                if (!string.IsNullOrEmpty(config?.PhoneIp))
+                if (config != null)
                 {
-                    return config.PhoneIp;
+                    return config;
                 }
             }
         }
         catch (Exception) { }
 
-        return string.Empty; 
+        return new ConfigModel();
+    }
+
+    private static void SaveConfigModel()
+    {
+        try
+        {
+            Directory.CreateDirectory(ConfigDir);
+            var config = new ConfigModel
+            {
+                PhoneIp = PhoneIp,
+                AutoRouteBluetoothAudio = AutoRouteBluetoothAudio
+            };
+            var options = new JsonSerializerOptions { WriteIndented = true };
+            string json = JsonSerializer.Serialize(config, options);
+            File.WriteAllText(ConfigFilePath, json);
+        }
+        catch (Exception) { }
     }
 
     private static string LoadSavedSecret()
@@ -59,16 +87,14 @@ public static class PhoneConfig
 
     public static void SaveIp(string newIp)
     {
-        try
-        {
-            PhoneIp = newIp;
-            Directory.CreateDirectory(ConfigDir);
-            var config = new ConfigModel { PhoneIp = newIp };
-            var options = new JsonSerializerOptions { WriteIndented = true };
-            string json = JsonSerializer.Serialize(config, options);
-            File.WriteAllText(ConfigFilePath, json);
-        }
-        catch (Exception) { }
+        PhoneIp = newIp;
+        SaveConfigModel();
+    }
+
+    public static void SaveAutoRouteBluetoothAudio(bool enabled)
+    {
+        AutoRouteBluetoothAudio = enabled;
+        SaveConfigModel();
     }
 
     public static void SaveSecret(string newSecret)
